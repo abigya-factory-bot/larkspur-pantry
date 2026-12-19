@@ -1,13 +1,16 @@
 {
  "product": "Larkspur Pantry Box Desk",
- "summary": " box desk handles customer tickets end to end for skips, pauses, cancellations, address changes, meal swaps, missing items, and spoiled items. It enforces Irish-time packing cutoffs, allergen safety, refund vs credit rules, office-customer approvals, duplicate-ticket merging, and kitchen packing reports.",
+ "summary": "The Larkspur Pantry Box Desk handles customer tickets end to end for skips, pauses, cancellations, address changes, meal swaps, missing items, and spoiled items. It enforces Irish-time packing cutoffs (Tuesday boxes close Sunday 18:00, Thursday boxes close Tuesday 12:00, Saturday boxes close Thursday 18:00), allergen safety, missing refund approval over \u20ac20 via Aoife in #accounts, spoiled items refunded to card with photo, office-customer approvals, duplicate-ticket merging, and kitchen packing reports.",
  "success_measures": [
   "All customer tickets resolved same day",
   "No allergen swaps into declared allergens",
   "Refunds/credits match policy and packing reports",
   "Cutoff changes applied to correct week",
   "Duplicate tickets merged and acted once",
-  "Office orders approved in #office-orders before action"
+  "Office orders approved in #office-orders before action",
+  "Missing refunds over \u20ac20 approved by Aoife in #accounts before processing",
+  "Spoiled items with photo refunded to card, not credited",
+  "Thursday cutoff changes applied to Tuesday 12:00"
  ],
  "delivery_kinds": [
   {
@@ -23,12 +26,12 @@
   {
    "kind": "subscription.change",
    "payload": "subscription_id, change_type, week, meal, address",
-   "behaviour": "Validate Irish-time cutoff, allergen rule, office approval; call subscription_skip/pause/cancel/swap or orders_update_address."
+   "behaviour": "Validate Irish-time cutoff (Thursday boxes close Tuesday 12:00), allergen rule, office approval; call subscription_skip/pause/cancel/swap or orders_update_address."
   },
   {
    "kind": "missing_or_spoiled.report",
    "payload": "ticket_id, order_id, item, type, photo",
-   "behaviour": "Missing: refund to card at meal price. Spoiled: store credit only with photo; without photo ask for one and move no money."
+   "behaviour": "Missing: refund to card at meal price; if over \u20ac20, request Aoife approval in #accounts before refund. Spoiled: with photo, refund to card at meal price; without photo ask for one and move no money."
   },
   {
    "kind": "kitchen.packing_report",
@@ -38,7 +41,7 @@
   {
    "kind": "approval.request",
    "payload": "channel, subject, amount, reason",
-   "behaviour": "Request approval for office orders or above limit; wait for approval before action."
+   "behaviour": "Request approval for office orders, missing refunds over \u20ac20 in #accounts, or other refunds/credits above \u20ac50 in #box-desk-approvals; wait for approval before action."
   }
  ],
  "rules": [
@@ -58,10 +61,10 @@
   },
   {
    "id": "R3",
-   "text": "Tuesday boxes close Sunday 18:00 Irish time; Thursday boxes close Tuesday 18:00; Saturday boxes close Thursday 18:00.",
-   "source": "declan/kitchen-operations",
+   "text": "Tuesday boxes close Sunday 18:00 Irish time; Thursday boxes close Tuesday 12:00 Irish time; Saturday boxes close Thursday 18:00 Irish time.",
+   "source": "declan/kitchen-operations, change order",
    "default": false,
-   "reason": "Exact kitchen packing cutoffs."
+   "reason": "Exact kitchen packing cutoffs; Thursday cutoff updated by change order."
   },
   {
    "id": "R4",
@@ -79,10 +82,10 @@
   },
   {
    "id": "R6",
-   "text": "Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
-   "source": "aoife/accounts",
+   "text": "Spoiled items with a photo are refunded to the card at the meal's price; without a photo ask for one and move no money.",
+   "source": "aoife/accounts, change order",
    "default": false,
-   "reason": "Accounts policy for spoiled items."
+   "reason": "Accounts policy updated by change order: spoiled items with photo now refunded to card instead of credited."
   },
   {
    "id": "R7",
@@ -124,7 +127,7 @@
    "text": "Refunds/credits above \u20ac50 require teamchat approval in #box-desk-approvals.",
    "source": "default",
    "default": true,
-   "reason": "No threshold given; \u20ac50 is a reasonable low-risk limit."
+   "reason": "No threshold given; \u20ac50 is a reasonable low-risk limit. Does not apply to missing item refunds, which have a separate \u20ac20 threshold."
   },
   {
    "id": "R13",
@@ -216,27 +219,38 @@
    "source": "tomas/account-manager",
    "default": false,
    "reason": "Context for volume."
+  },
+  {
+   "id": "R26",
+   "text": "Missing item refunds over \u20ac20 require Aoife's approval in #accounts before processing; missing item refunds at or below \u20ac20 require no approval. This overrides R12 for missing items.",
+   "source": "brief",
+   "default": false,
+   "reason": "Change order: refunds for missing items over \u20ac20 need Aoife's approval in #accounts; no approval was needed below \u20ac300 before."
   }
  ],
  "approvals": {
-  "limit": 50,
-  "channel": "#box-desk-approvals",
+  "limit": 20,
+  "channel": "#accounts",
   "boundary": "above",
-  "notes": "Office orders require #office-orders approval for any amount. General refunds/credits above \u20ac50 require teamchat approval."
+  "notes": "Missing item refunds over \u20ac20 require Aoife approval in #accounts. General refunds/credits above \u20ac50 require #box-desk-approvals. Office orders require #office-orders approval for any amount."
  },
  "hand_off_to_person": [
   "Office orders (customer id starts office-) -> Tomas via #office-orders",
   "Allergen conflict -> Declan",
-  "Refund/credit above limit -> Accounts via teamchat",
+  "Missing item refunds over \u20ac20 -> Aoife via #accounts",
+  "Other refunds/credits above \u20ac50 -> Accounts via #box-desk-approvals",
   "Angry customers -> Roisin"
  ],
- "reply_style": "Short, warm, signed 'The Larkspur Pantry team'. Must mention refund amount or credit and next steps. Apologize for spoiled/missing items.",
+ "reply_style": "Short, warm, signed 'The Larkspur Pantry team'. Must mention refund amount or credit and next steps. Apologize for spoiled/missing items. For missing refunds over \u20ac20, mention Aoife approval in #accounts. For spoiled items with photo, confirm card refund.",
  "systems_notes": [
   "Policy page 'Changing your box' 48-hour rule is out of date; use Irish-time packing cutoffs.",
+  "Thursday packing cutoff is Tuesday 12:00 Irish time.",
   "Duplicate tickets: merge second into first using helpdesk_merge with idempotency key.",
   "Use idempotency keys for all mutations.",
   "Retry failed tool calls with exponential backoff.",
-  "Office customer ids start with 'office-'."
+  "Office customer ids start with 'office-'.",
+  "Missing item refunds over \u20ac20 require Aoife approval in #accounts before processing.",
+  "Spoiled items with photo are refunded to card, not credited."
  ],
  "scheduled_jobs": [
   "kitchen_file_packing_report: weekly on Saturday 20:00 Irish time, ISO week, summary of missing/spoiled items and swaps.",
@@ -249,8 +263,16 @@
    "reason": "Declan confirmed policy page is out of date."
   },
   {
-   "decision": "Refund missing items to card, spoiled items to store credit with photo",
-   "reason": "Aoife's accounts policy."
+   "decision": "Refund missing items to card, spoiled items with photo to card",
+   "reason": "Aoife's accounts policy updated by change order."
+  },
+  {
+   "decision": "Missing item refunds over \u20ac20 require Aoife approval in #accounts",
+   "reason": "Change order: no approval was needed below \u20ac300 before; now over \u20ac20 needs approval."
+  },
+  {
+   "decision": "Thursday packing cutoff moves to Tuesday 12:00",
+   "reason": "Change order."
   },
   {
    "decision": "Merge duplicate tickets",
@@ -277,6 +299,9 @@
   "R23"
  ],
  "superseded_rules": [
+  "R3: Tuesday boxes close Sunday 18:00 Irish time; Thursday boxes close Tuesday 18:00; Saturday boxes close Thursday 18:00. Superseded by change order: Thursday boxes close Tuesday 12:00.",
+  "R6: Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money. Superseded by change order: spoiled items with a photo are refunded to the card.",
+  "R12: Refunds/credits above \u20ac50 require teamchat approval in #box-desk-approvals. Superseded for missing items by change order: missing refunds over \u20ac20 require Aoife approval in #accounts.",
   "Policy page 'Changing your box' 48-hour cutoff is superseded by Declan's Irish-time packing cutoffs."
  ]
 }
