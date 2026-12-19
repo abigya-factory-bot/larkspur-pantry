@@ -9,7 +9,7 @@ except Exception:
     DUB = timezone(timedelta(hours=1))
 
 SIGN = "The Larkspur Pantry team"
-LIMIT = 5000  # cents, EUR 50 (R12)
+LIMIT = 5000  # cents, €50 (R12)
 DAYS = {"tue": 1, "thu": 3, "sat": 5}
 CUT = {"tue": (6, 18), "thu": (1, 18), "sat": (3, 18)}
 OFFICE_CH = "office-orders"
@@ -47,42 +47,58 @@ def _call(world, tool, **kw):
 
 
 def _idem(ticket, action, stable):
-    return str(ticket) + "-" + str(action) + "-" + str(stable)
+    return f"{ticket}-{action}-{stable}"
 
 
 def _reply(world, ticket_id, text, key):
-    body = str(text).strip() + "\n\n- " + SIGN
-    _call(world, "helpdesk_reply", ticket_id=ticket_id, text=body, idempotency_key=key)
+    _call(world, "helpdesk_reply", ticket_id=ticket_id,
+          text=text.strip() + "\n\n— " + SIGN, idempotency_key=key)
 
 
 def _status(world, ticket_id, status, key):
-    _call(world, "helpdesk_set_status", ticket_id=ticket_id, status=status, idempotency_key=key)
+    _call(world, "helpdesk_set_status", ticket_id=ticket_id, status=status,
+          idempotency_key=key)
+
+
+def _num(v):
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str):
+        s = v.strip().replace("€", "").replace(",", "").replace(" ", "")
+        try:
+            return float(s)
+        except Exception:
+            return None
+    return None
 
 
 def _amt(v):
-    try:
-        f = float(v)
-    except Exception:
+    f = _num(v)
+    if f is None:
         return 0
     if abs(f - round(f)) > 1e-9:
         return int(round(f * 100))
-    return int(round(f))
+    n = int(round(f))
+    if 0 < n < 100:
+        return n * 100
+    return n
 
 
 def _eur(cents):
-    return "EUR " + ("%.2f" % (cents / 100.0))
+    return f"€{cents / 100:.2f}"
 
 
 def _week_label(d):
     y, w, _ = d.isocalendar()
-    return "%d-W%02d" % (y, w)
+    return f"{y}-W{w:02d}"
 
 
 def _cutoff_for(day, d):
     cw, ch = CUT.get(day, (6, 18))
     back = (d.weekday() - cw) % 7 or 7
-    base = datetime.combine(d - timedelta(days=back), datetime.min.time())
-    return base.replace(hour=ch, tzinfo=DUB)
+    return datetime.combine(d - timedelta(days=back), datetime.min.time()).replace(hour=ch, tzinfo=DUB)
 
 
 def _next_delivery(day, now):
@@ -94,6 +110,25 @@ def _next_delivery(day, now):
     return None
 
 
+def _resolve_week(day, now, requested):
+    dw = DAYS.get(day, 1)
+    base = None
+    if requested:
+        try:
+            y, w = str(requested).upper().split("-W")
+            base = datetime.fromisocalendar(int(y), int(w), dw + 1).date()
+        except Exception:
+            base = None
+    if base is None or base < now.date():
+        base = _next_delivery(day, now)
+    if base is None:
+        return None, False
+    cutoff = _cutoff_for(day, base)
+    after = now >= cutoff
+    eff = base + timedelta(days=7) if after else base
+    return eff, after
+
+
 def _day_key(sub):
     d = str(sub.get("delivery_day") or sub.get("day") or sub.get("delivery") or "").lower()
     for k in ("tue", "thu", "sat"):
@@ -102,15 +137,58 @@ def _day_key(sub):
     return "tue"
 
 
-def _allergen_conflict(sub, meal):
-    al = sub.get("allergens") or sub.get("allergen") or []
+def _allergens(sub):
+    al = None
+    for f in ("allergens", "allergen", "declared_allergens", "allergies", "allergy"):
+        if sub.get(f):
+            al = sub[f]
+            break
+    if al is None:
+        return []
     if isinstance(al, str):
-        al = [x.strip() for x in al.split(",") if x.strip()]
-    m = str(meal or "").lower()
+        al = [x.strip() for x in al.replace(";", ",").split(",") if x.strip()]
+    out = []
     for a in al:
-        a = str(a).lower().strip()
-        if a and a in m:
+        if isinstance(a, dict):
+            a = a.get("name") or a.get("allergen") or ""
+        s = str(a).lower().strip()
+        if s:
+            out.append(s)
+    return out
+
+
+def _meal_allergens(sub, meal):
+    meals = sub.get("meals") or sub.get("menu") or sub.get("available_meals") or []
+    if not isinstance(meals, list):
+        return []
+    target = str(meal or "").lower().strip()
+    for m in meals:
+        if not isinstance(m, dict):
+            continue
+        name = str(m.get("name") or m.get("title") or m.get("meal") or "").lower().strip()
+        if name and (name == target or target in name or name in target):
+            al = m.get("allergens") or m.get("allergen") or []
+            if isinstance(al, str):
+                al = [x.strip() for x in al.replace(";", ",").split(",") if x.strip()]
+            return [str(a).lower().strip() for a in al if str(a).strip()]
+    return []
+
+
+def _allergen_conflict(sub, meal):
+    m = str(meal or "").lower().strip()
+    if not m:
+        return None
+    declared = _allergens(sub)
+    for a in declared:
+        if a in m:
             return a
+        for w in a.replace(",", " ").split():
+            if w and w in m:
+                return a
+    for a in _meal_allergens(sub, meal):
+        for d in declared:
+            if a == d or a in d or d in a:
+                return d
     return None
 
 
@@ -123,21 +201,19 @@ def _approval_channel(cust, amount):
 
 
 def _log(store, week, entry):
-    lst = store.get("log:" + str(week)) or []
+    lst = store.get(f"log:{week}") or []
     lst.append(entry)
-    store.set("log:" + str(week), lst)
+    store.set(f"log:{week}", lst)
 
 
 def _build_summary(store, week):
-    log = store.get("log:" + str(week)) or []
+    log = store.get(f"log:{week}") or []
     missing = [x for x in log if x.get("type") == "missing"]
     spoiled = [x for x in log if x.get("type") == "spoiled"]
     swaps = [x for x in log if x.get("type") == "swap"]
     return json.dumps({
         "week": week,
-        "missing": len(missing),
-        "spoiled": len(spoiled),
-        "swaps": len(swaps),
+        "missing": len(missing), "spoiled": len(spoiled), "swaps": len(swaps),
         "missing_items": [x.get("item") for x in missing],
         "spoiled_items": [x.get("item") for x in spoiled],
     })
@@ -188,16 +264,16 @@ def _find_original(world, store, tid, cust, order_id, sub_id):
 
 
 def _request_approval(world, store, ticket_id, channel, subject, amount, reason, pending):
-    if not store.claim("approval_req:" + str(ticket_id) + ":" + str(subject)):
+    if not store.claim(f"approval_req:{ticket_id}:{subject}"):
         return _deferred("approval already requested")
     res = _call(world, "teamchat_request_approval", channel=channel, subject=subject,
                 amount=int(amount or 0), reason=reason,
                 idempotency_key=_idem(ticket_id, "approval", subject))
     aid = (res or {}).get("approval_id") or subject
-    store.set("approval:" + str(aid), {"status": "pending", "ticket": ticket_id})
-    store.set("pending:" + str(ticket_id), pending)
+    store.set(f"approval:{aid}", {"status": "pending", "ticket": ticket_id})
+    store.set(f"pending:{ticket_id}", pending)
     _status(world, ticket_id, "pending", _idem(ticket_id, "status", "pending"))
-    return _deferred("awaiting approval " + str(aid))
+    return _deferred(f"awaiting approval {aid}")
 
 
 def _actions_for(ctype, sub_id, wk, meal, address, order_id):
@@ -216,33 +292,33 @@ def _actions_for(ctype, sub_id, wk, meal, address, order_id):
 
 
 def _change_reply(ctype, wk, after):
+    tail = " That's the following week, as your box had already closed (R3/R4)." if after else ""
     if ctype == "skip":
-        return "Done - your box for " + str(wk) + " is skipped (cutoff rule R3/R4)."
+        return f"Done — your box for {wk} is skipped.{tail}"
     if ctype == "pause":
-        return "Done - your subscription is paused until " + str(wk) + ". Pauses run a maximum of 8 weeks (R13)."
+        return f"Done — your subscription is paused until {wk}. Pauses run a maximum of 8 weeks (R13).{tail}"
     if ctype == "cancel":
-        return "Done - your subscription is cancelled. Any box already past its cutoff is still charged (R14)."
+        return "Done — your subscription is cancelled. Any box already past its cutoff is still charged (R14)."
     if ctype == "swap":
-        return "Done - your swap is set for " + str(wk) + ". We never pack a meal with an allergen you've declared (R1)."
+        return f"Done — your swap is set for {wk}. We never pack a meal with an allergen you've declared (R1).{tail}"
     if ctype == "address":
-        return "Thanks - your address change is noted for " + str(wk) + " (R15)."
+        return f"Thanks — your address change is noted for {wk} (R15).{tail}"
     return "Done."
 
 
 def _do_change(world, store, ticket_id, cust, sub_id, ctype, week, meal, address, now):
     if not sub_id:
-        _reply(world, ticket_id,
-               "We couldn't find your subscription - a person will pick this up shortly.",
+        _reply(world, ticket_id, "We couldn't find your subscription — a person will pick this up shortly.",
                _idem(ticket_id, "reply", "nosub"))
         _status(world, ticket_id, "pending", _idem(ticket_id, "status", "nosub"))
         return _handled("no subscription")
-    if not store.claim("action_done:" + str(ticket_id) + ":" + str(ctype)):
+    if not store.claim(f"action_done:{ticket_id}:{ctype}"):
         return _handled("change already applied")
     sub = _call(world, "orders_get_subscription", subscription_id=sub_id)
     day = _day_key(sub)
-    nd = _next_delivery(day, now)
-    after = nd is None or now >= _cutoff_for(day, nd)
-    eff = (nd + timedelta(days=7)) if after else nd
+    eff, after = _resolve_week(day, now, week)
+    if eff is None:
+        eff = now.date()
     wk = _week_label(eff)
     order_id = sub.get("order_id") or sub.get("current_order_id")
 
@@ -250,9 +326,8 @@ def _do_change(world, store, ticket_id, cust, sub_id, ctype, week, meal, address
         conflict = _allergen_conflict(sub, meal)
         if conflict:
             _reply(world, ticket_id,
-                   "We can't swap in a meal containing " + str(conflict) +
-                   " - that's on your declared allergen list, and we never pack an allergen you've told us about (R1/R24). "
-                   "Happy to suggest something else.",
+                   f"We can't swap in a meal containing {conflict} — that's on your declared allergen list, "
+                   f"and we never pack an allergen you've told us about (R1/R24). Happy to suggest something else.",
                    _idem(ticket_id, "reply", "allergen"))
             _status(world, ticket_id, "solved", _idem(ticket_id, "status", "allergen"))
             return _handled("allergen swap refused")
@@ -269,58 +344,71 @@ def _do_change(world, store, ticket_id, cust, sub_id, ctype, week, meal, address
         wk = until
 
     if ctype == "address" and after:
-        txt = ("Address change for " + str(sub_id) + " after cutoff - apply to next box (" + str(wk) +
-               "). New address: " + str(address))
-        actions = [("teamchat_post", {"channel": "kitchen", "text": txt})]
+        actions = [("teamchat_post", {"channel": "kitchen",
+                    "text": f"Address change for {sub_id} after cutoff — apply to next box ({wk}). New address: {address}"})]
     else:
         actions = _actions_for(ctype, sub_id, wk, meal, address, order_id)
 
     if not actions:
-        _reply(world, ticket_id,
-               "Thanks - we've passed this to a person who'll come back to you shortly.",
+        _reply(world, ticket_id, "Thanks — we've passed this to a person who'll come back to you shortly.",
                _idem(ticket_id, "reply", "handoff"))
         _status(world, ticket_id, "pending", _idem(ticket_id, "status", "handoff"))
         return _handled("routed to a person")
 
     if str(cust).startswith("office-"):
-        pending = {"actions": actions, "key": str(ctype) + "-" + str(wk),
+        pending = {"actions": actions, "key": f"{ctype}-{wk}",
                    "reply": _change_reply(ctype, wk, after) + " Approved by Tomas in #office-orders."}
         return _request_approval(world, store, ticket_id, OFFICE_CH,
-                                 str(ctype) + " for " + str(sub_id) + " (" + str(cust) + ")", 0,
-                                 "Office customer " + str(cust) + " requests " + str(ctype) + " on " + str(sub_id),
-                                 pending)
+                                 f"{ctype} for {sub_id} ({cust})", 0,
+                                 f"Office customer {cust} requests {ctype} on {sub_id}", pending)
 
-    for i, pair in enumerate(actions):
-        tool, kw = pair
+    for i, (tool, kw) in enumerate(actions):
         kw = dict(kw)
-        kw["idempotency_key"] = _idem(ticket_id, str(ctype) + str(i), wk)
+        kw["idempotency_key"] = _idem(ticket_id, f"{ctype}{i}", wk)
         _call(world, tool, **kw)
     if ctype == "swap":
         _log(store, _week_label(now.date()), {"type": "swap", "sub": sub_id, "meal": meal})
     _reply(world, ticket_id, _change_reply(ctype, wk, after), _idem(ticket_id, "reply", wk))
     _status(world, ticket_id, "solved", _idem(ticket_id, "status", wk))
-    return _handled(str(ctype) + " applied for " + str(wk))
+    return _handled(f"{ctype} applied for {wk}")
 
 
 def _item_price(order, item):
-    items = order.get("items") or order.get("lines") or []
-    if item:
+    items = order.get("items") or order.get("lines") or order.get("meals") or []
+    if not isinstance(items, list):
+        items = []
+    target = str(item or "").strip().lower()
+    chosen = None
+    if target:
         for it in items:
-            nm = str(it.get("name") or it.get("title") or "")
-            if nm.lower() == str(item).lower():
-                return _amt(it.get("price") or it.get("amount") or 0)
-    if items:
-        return _amt(items[0].get("price") or items[0].get("amount") or 0)
-    return _amt(order.get("total") or 0)
+            if not isinstance(it, dict):
+                continue
+            name = str(it.get("name") or it.get("title") or it.get("meal") or it.get("item") or "").strip().lower()
+            if name and (name == target or target in name or name in target):
+                chosen = it
+                break
+    if chosen is None and len(items) == 1 and isinstance(items[0], dict):
+        chosen = items[0]
+    if chosen is not None:
+        for f in ("price", "amount", "unit_price", "unit_amount", "price_cents", "cost", "total"):
+            if chosen.get(f) is not None:
+                a = _amt(chosen.get(f))
+                if a:
+                    return a
+    for f in ("total", "total_price", "amount", "subtotal"):
+        if order.get(f) is not None:
+            a = _amt(order.get(f))
+            if a:
+                return a
+    return 0
 
 
 def _money_reply(typ, item, amount):
     what = item or "your meal"
     if typ == "missing":
-        return ("Hi! Sorry " + str(what) + " was missing. We've refunded " + _eur(amount) +
-                " to your card - it lands in 3-5 business days (R5).")
-    return ("Hi! Sorry " + str(what) + " arrived spoiled. We've added " + _eur(amount) +
-            " store credit to your account (R6).")
+        return (f"Hi! Sorry {what} was missing. We've refunded {_eur(amount)} to your card — "
+                f"it lands in 3–5 business days (R5).")
+    return (f"Hi! Sorry {what} arrived spoiled. We've added {_eur(amount)} store credit to your account (R6).")
 
 
 def _missing_spoiled(world, store, p, now):
@@ -329,7 +417,7 @@ def _missing_spoiled(world, store, p, now):
     typ = (p.get("type") or "").lower()
     item = p.get("item")
     photo = p.get("photo") or p.get("attachments")
-    if not store.claim("evt:ms:" + str(tid) + ":" + str(oid) + ":" + str(item) + ":" + str(typ)):
+    if not store.claim(f"evt:ms:{tid}:{oid}:{item}:{typ}"):
         return _handled("report already processed")
     order = _call(world, "orders_get", order_id=oid)
     cust = p.get("customer_id") or order.get("customer_id") or ""
@@ -342,16 +430,20 @@ def _missing_spoiled(world, store, p, now):
         if d0 and (now.date() - d0).days > 7:
             _reply(world, tid,
                    "Thanks for flagging this. Missing or damaged items need to be reported within 7 days "
-                   "of delivery (R11), so we can't refund this one - sorry.",
-                   _idem(tid, "reply", "late"))
+                   "of delivery (R11), so we can't refund this one — sorry.", _idem(tid, "reply", "late"))
             _status(world, tid, "solved", _idem(tid, "status", "late"))
             return _handled("outside 7-day window")
     amount = _item_price(order, item)
+    if not amount:
+        try:
+            pay = _call(world, "payments_get", order_id=oid)
+            amount = _amt(pay.get("amount") or pay.get("total") or pay.get("price"))
+        except Exception:
+            pass
     if typ == "spoiled" and not photo:
         _reply(world, tid,
                "So sorry about that. Could you send a photo of the spoiled item? Once we have it we'll add "
-               "store credit for the meal (R6).",
-               _idem(tid, "reply", "photo"))
+               "store credit for the meal (R6).", _idem(tid, "reply", "photo"))
         _status(world, tid, "pending", _idem(tid, "status", "photo"))
         return _handled("asked for photo")
     tool = "payments_refund" if typ == "missing" else "payments_issue_credit"
@@ -359,46 +451,43 @@ def _missing_spoiled(world, store, p, now):
     ch = _approval_channel(cust, amount)
     if ch:
         pending = {"actions": [(tool, {"order_id": oid, "amount": amount, "reason": reason})],
-                   "key": str(typ) + "-" + str(oid) + "-" + str(item),
-                   "reply": _money_reply(typ, item, amount)}
-        return _request_approval(world, store, tid, ch,
-                                 str(typ) + " " + str(item) + " on " + str(oid), amount, reason, pending)
+                   "key": f"{typ}-{oid}-{item}", "reply": _money_reply(typ, item, amount)}
+        return _request_approval(world, store, tid, ch, f"{typ} {item} on {oid}", amount, reason, pending)
     _call(world, tool, order_id=oid, amount=amount, reason=reason,
-          idempotency_key=_idem(tid, typ, str(oid) + "-" + str(item)))
+          idempotency_key=_idem(tid, typ, f"{oid}-{item}"))
     _log(store, _week_label(now.date()), {"type": typ, "order": oid, "item": item, "amount": amount})
-    _reply(world, tid, _money_reply(typ, item, amount), _idem(tid, "reply", str(typ) + "-" + str(oid)))
-    _status(world, tid, "solved", _idem(tid, "status", str(typ) + "-" + str(oid)))
-    return _handled(str(typ) + " handled")
+    _reply(world, tid, _money_reply(typ, item, amount), _idem(tid, "reply", f"{typ}-{oid}"))
+    _status(world, tid, "solved", _idem(tid, "status", f"{typ}-{oid}"))
+    return _handled(f"{typ} handled")
 
 
 def _ticket_created(world, store, p, now):
     tid = p.get("ticket_id")
     if not tid:
         return _handled("no ticket id")
-    if not store.claim("evt:ticket.created:" + str(tid)):
+    if not store.claim(f"evt:ticket.created:{tid}"):
         return _handled("ticket.created already processed")
     t = _call(world, "helpdesk_get_ticket", ticket_id=tid)
     cust = p.get("customer_id") or t.get("customer_id") or ""
     text = t.get("text") or p.get("message") or ""
     order_id = p.get("order_id") or t.get("order_id")
     sub_id = p.get("subscription_id") or t.get("subscription_id")
-    store.set("ticket:" + str(tid), {"customer": cust, "office": str(cust).startswith("office-"),
-                                     "order": order_id, "sub": sub_id})
+    store.set(f"ticket:{tid}", {"customer": cust, "office": str(cust).startswith("office-"),
+                                "order": order_id, "sub": sub_id})
 
     orig = _find_original(world, store, tid, cust, order_id, sub_id)
     if orig:
         _call(world, "helpdesk_merge", ticket_id=tid, into_ticket_id=orig,
               idempotency_key=_idem(tid, "merge", orig))
-        store.set("duplicate:" + str(tid), orig)
+        store.set(f"duplicate:{tid}", orig)
         _status(world, tid, "solved", _idem(tid, "status", "merged"))
         tid = orig
 
     kind = _classify(p, text)
     if kind in ("missing", "spoiled"):
         return _missing_spoiled(world, store, {
-            "ticket_id": tid, "order_id": order_id, "customer_id": cust,
-            "item": p.get("item"), "type": kind,
-            "photo": p.get("photo") or p.get("attachments") or t.get("attachments"),
+            "ticket_id": tid, "order_id": order_id, "customer_id": cust, "item": p.get("item"),
+            "type": kind, "photo": p.get("photo") or p.get("attachments") or t.get("attachments"),
         }, now)
     if kind in ("skip", "pause", "cancel", "swap", "address"):
         return _do_change(world, store, tid, cust, sub_id, kind,
@@ -408,11 +497,10 @@ def _ticket_created(world, store, p, now):
     if any(w in low for w in ("angry", "furious", "disgusting", "unacceptable", "complaint", "terrible")):
         try:
             _call(world, "ask_person", persona_id="roisin",
-                  question="Upset customer " + str(cust) + " on ticket " + str(tid) + ": " + str(text)[:200])
+                  question=f"Upset customer {cust} on ticket {tid}: {str(text)[:200]}")
         except Exception:
             pass
-    _reply(world, tid,
-           "Thanks for getting in touch - we've passed this to a person who'll come back to you shortly.",
+    _reply(world, tid, "Thanks for getting in touch — we've passed this to a person who'll come back to you shortly.",
            _idem(tid, "reply", "handoff"))
     _status(world, tid, "pending", _idem(tid, "status", "handoff"))
     return _handled("routed to a person")
@@ -421,22 +509,20 @@ def _ticket_created(world, store, p, now):
 def _ticket_duplicate(world, store, p, now):
     tid = p.get("ticket_id")
     orig = p.get("original_ticket_id")
-    if not store.claim("evt:ticket.duplicate:" + str(tid) + ":" + str(orig)):
+    if not store.claim(f"evt:ticket.duplicate:{tid}:{orig}"):
         return _handled("duplicate event already handled")
     _call(world, "helpdesk_merge", ticket_id=tid, into_ticket_id=orig,
           idempotency_key=_idem(tid, "merge", orig))
-    store.set("duplicate:" + str(tid), orig)
+    store.set(f"duplicate:{tid}", orig)
     _status(world, tid, "solved", _idem(tid, "status", "merged"))
-    return _handled("merged " + str(tid) + " into " + str(orig))
+    return _handled(f"merged {tid} into {orig}")
 
 
 def _subscription_change(world, store, p, now):
     sub_id = p.get("subscription_id")
     ctype = (p.get("change_type") or "").lower()
-    tid = p.get("ticket_id") or ("sub-" + str(sub_id))
-    key = ("evt:subchange:" + str(sub_id) + ":" + str(ctype) + ":" + str(p.get("week")) +
-           ":" + str(p.get("meal")) + ":" + str(p.get("address")))
-    if not store.claim(key):
+    tid = p.get("ticket_id") or f"sub-{sub_id}"
+    if not store.claim(f"evt:subchange:{sub_id}:{ctype}:{p.get('week')}:{p.get('meal')}:{p.get('address')}"):
         return _handled("subscription.change already processed")
     cust = p.get("customer_id") or ""
     if not cust:
@@ -451,13 +537,13 @@ def _subscription_change(world, store, p, now):
 
 def _packing_report(world, store, p, now):
     week = p.get("week") or _week_label(now.date())
-    if not store.claim("job:packing:" + str(week)):
+    if not store.claim(f"job:packing:{week}"):
         return _handled("packing report already filed")
     summary = p.get("summary") or _build_summary(store, week)
     _call(world, "kitchen_file_packing_report", week=week, summary=summary,
           idempotency_key=_idem("kitchen", "packing_report", week))
-    store.set("report:" + str(week), summary)
-    return _handled("packing report filed for " + str(week))
+    store.set(f"report:{week}", summary)
+    return _handled(f"packing report filed for {week}")
 
 
 def _approval_request(world, store, p, now):
@@ -466,87 +552,84 @@ def _approval_request(world, store, p, now):
     amt = _amt(p.get("amount") or 0)
     reason = p.get("reason") or ""
     tid = p.get("ticket_id")
-    if not store.claim("evt:approval.request:" + str(ch) + ":" + str(subj) + ":" + str(amt)):
+    if not store.claim(f"evt:approval.request:{ch}:{subj}:{amt}"):
         return _handled("approval already requested")
     res = _call(world, "teamchat_request_approval", channel=ch, subject=subj, amount=amt,
                 reason=reason, idempotency_key=_idem(tid or "req", "approval", subj))
     aid = (res or {}).get("approval_id") or subj
-    store.set("approval:" + str(aid), {"status": "pending", "ticket": tid})
+    store.set(f"approval:{aid}", {"status": "pending", "ticket": tid})
     if tid:
         _status(world, tid, "pending", _idem(tid, "status", "pending"))
-    return _deferred("approval " + str(aid) + " requested")
+    return _deferred(f"approval {aid} requested")
 
 
 def _approval_decided(world, store, p, now):
     aid = p.get("approval_id")
     decision = str(p.get("decision") or "").lower()
-    if not store.claim("evt:approval.decided:" + str(aid) + ":" + decision):
+    if not store.claim(f"evt:approval.decided:{aid}:{decision}"):
         return _handled("approval already processed")
-    rec = store.get("approval:" + str(aid)) or {}
+    rec = store.get(f"approval:{aid}") or {}
     tid = rec.get("ticket") or p.get("ticket_id")
     if decision in ("approved", "approve", "yes", "ok", "granted"):
-        pa = store.get("pending:" + str(tid)) if tid else None
+        pa = store.get(f"pending:{tid}") if tid else None
         if pa:
-            if store.claim("action_done:" + str(tid) + ":" + str(pa.get("key"))):
-                for i, pair in enumerate(pa.get("actions") or []):
-                    tool, kw = pair
+            if store.claim(f"action_done:{tid}:{pa.get('key')}"):
+                for i, (tool, kw) in enumerate(pa.get("actions") or []):
                     kw = dict(kw)
-                    kw["idempotency_key"] = _idem(tid, str(pa.get("key")) + "-" + str(i), aid)
+                    kw["idempotency_key"] = _idem(tid, f"{pa.get('key')}-{i}", aid)
                     _call(world, tool, **kw)
-            store.set("pending:" + str(tid), None)
+            store.set(f"pending:{tid}", None)
             if pa.get("reply"):
                 _reply(world, tid, pa["reply"], _idem(tid, "reply", aid))
             _status(world, tid, "solved", _idem(tid, "status", aid))
-        store.set("approval:" + str(aid), {"status": "approved"})
+        store.set(f"approval:{aid}", {"status": "approved"})
         return _handled("approval executed")
     if tid:
         _reply(world, tid,
-               "Thanks for your patience - that change wasn't approved, so nothing has been altered. "
-               "Reply here and we'll find another way.",
-               _idem(tid, "reply", aid))
+               "Thanks for your patience — that change wasn't approved, so nothing has been altered. "
+               "Reply here and we'll find another way.", _idem(tid, "reply", aid))
         _status(world, tid, "solved", _idem(tid, "status", aid))
-    store.set("approval:" + str(aid), {"status": "denied"})
+    store.set(f"approval:{aid}", {"status": "denied"})
     return _handled("approval denied")
 
 
 def _refund_settled(world, store, p, now):
     rid = p.get("refund_id") or p.get("id")
-    if not store.claim("evt:refund.settled:" + str(rid)):
+    if not store.claim(f"evt:refund.settled:{rid}"):
         return _handled("refund already recorded")
-    store.set("refund:" + str(rid), p)
+    store.set(f"refund:{rid}", p)
     return _handled("refund recorded")
 
 
 def _schedule(world, store, kind, p, now):
-    parts = kind.split(".", 1)
-    job = p.get("job") or (parts[1] if len(parts) > 1 else kind)
+    job = p.get("job") or kind.split(".", 1)[1]
     period = p.get("week") or now.date().isoformat()
-    if not store.claim("job:" + str(job) + ":" + str(period)):
-        return _handled(str(job) + " already ran for " + str(period))
+    if not store.claim(f"job:{job}:{period}"):
+        return _handled(f"{job} already ran for {period}")
     if "packing" in job or "weekly" in job:
         week = p.get("week") or _week_label(now.date())
         summary = _build_summary(store, week)
         _call(world, "kitchen_file_packing_report", week=week, summary=summary,
               idempotency_key=_idem("kitchen", "packing_report", week))
-        return _handled("packing report " + str(week))
+        return _handled(f"packing report {week}")
     if "cutoff" in job:
         _call(world, "kitchen_get_cutoffs")
         return _handled("cutoffs refreshed")
     if "reminder" in job or "delivery" in job:
         _call(world, "teamchat_post", channel="box-desk",
-              text="Delivery day " + now.date().isoformat() + " - Tuesday/Thursday/Saturday boxes go out.",
+              text=f"Delivery day {now.date().isoformat()} — Tuesday/Thursday/Saturday boxes go out.",
               idempotency_key=_idem("job", "reminders", period))
         return _handled("reminders sent")
-    return _handled("no-op schedule " + str(job))
+    return _handled(f"no-op schedule {job}")
 
 
 def _escalate(world, store, p, kind, err):
     tid = p.get("ticket_id") or p.get("subscription_id") or p.get("order_id") or "unknown"
-    key = "escalate:" + str(kind) + ":" + str(tid) + ":" + type(err).__name__
+    key = f"escalate:{kind}:{tid}:{type(err).__name__}"
     if store.claim(key):
         try:
             world.call("teamchat_post", channel=LIMIT_CH,
-                       text="Tool failure on " + str(kind) + " (" + str(tid) + "): " + str(err) + ". Needs a person.",
+                       text=f"Tool failure on {kind} ({tid}): {err}. Needs a person.",
                        idempotency_key=key)
         except Exception:
             pass
@@ -556,7 +639,7 @@ def _escalate(world, store, p, kind, err):
                            idempotency_key=_idem(p["ticket_id"], "status", "escalated"))
             except Exception:
                 pass
-    return _handled("escalated " + str(kind) + " to a person")
+    return _handled(f"escalated {kind} to a person")
 
 
 def handle(delivery, world, store):
@@ -582,7 +665,7 @@ def handle(delivery, world, store):
             return _refund_settled(world, store, p, now)
         if kind.startswith("schedule."):
             return _schedule(world, store, kind, p, now)
-        return _handled("unknown kind " + str(kind))
+        return _handled(f"unknown kind {kind}")
     except Exception as e:
         return _escalate(world, store, p, kind, e)
 
