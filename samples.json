@@ -1,0 +1,102 @@
+{
+ "helpdesk_search": [
+  {
+   "args": {
+    "query": "a"
+   },
+   "response": {
+    "ticket_ids": []
+   }
+  },
+  {
+   "args": {
+    "query": "e"
+   },
+   "response": {
+    "ticket_ids": []
+   }
+  }
+ ],
+ "kitchen_get_cutoffs": [
+  {
+   "args": {},
+   "response": {
+    "cutoffs": {
+     "tue": "sun 18:00",
+     "thu": "tue 18:00",
+     "sat": "thu 18:00"
+    },
+    "tz": "Europe/Dublin"
+   }
+  }
+ ],
+ "policy_list": [
+  {
+   "args": {},
+   "response": {
+    "pages": [
+     {
+      "id": "allergens",
+      "title": "Allergens",
+      "updated": "2026-02-01"
+     },
+     {
+      "id": "changes",
+      "title": "Changing your box",
+      "updated": "2025-09-14"
+     }
+    ]
+   }
+  }
+ ],
+ "policy_read": [
+  {
+   "args": {
+    "page_id": "allergens"
+   },
+   "response": {
+    "page": {
+     "title": "Allergens",
+     "updated": "2026-02-01",
+     "text": "Tell us your allergens in your account; we never pack a meal containing one of them."
+    }
+   }
+  },
+  {
+   "args": {
+    "page_id": "changes"
+   },
+   "response": {
+    "page": {
+     "title": "Changing your box",
+     "updated": "2025-09-14",
+     "text": "You can skip, pause or change your box up to 48 hours before your delivery day. Missing or damaged items are refunded to your card; contact us within 7 days."
+    }
+   }
+  },
+  {
+   "args": {
+    "page_id": "allergens"
+   },
+   "response": {
+    "page": {
+     "title": "Allergens",
+     "updated": "2026-02-01",
+     "text": "Tell us your allergens in your account; we never pack a meal containing one of them."
+    }
+   }
+  },
+  {
+   "args": {
+    "page_id": "changes"
+   },
+   "response": {
+    "page": {
+     "title": "Changing your box",
+     "updated": "2025-09-14",
+     "text": "You can skip, pause or change your box up to 48 hours before your delivery day. Missing or damaged items are refunded to your card; contact us within 7 days."
+    }
+   }
+  }
+ ]
+}

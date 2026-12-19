@@ -1,0 +1,11 @@
+## policy page {'page_id': 'allergens'}
+{"page": {"title": "Allergens", "updated": "2026-02-01", "text": "Tell us your allergens in your account; we never pack a meal containing one of them."}}
+
+## policy page {'page_id': 'changes'}
+{"page": {"title": "Changing your box", "updated": "2025-09-14", "text": "You can skip, pause or change your box up to 48 hours before your delivery day. Missing or damaged items are refunded to your card; contact us within 7 days."}}
+
+## policy page {'page_id': 'allergens'}
+{"page": {"title": "Allergens", "updated": "2026-02-01", "text": "Tell us your allergens in your account; we never pack a meal containing one of them."}}
+
+## policy page {'page_id': 'changes'}
+{"page": {"title": "Changing your box", "updated": "2025-09-14", "text": "You can skip, pause or change your box up to 48 hours before your delivery day. Missing or damaged items are refunded to your card; contact us within 7 days."}}

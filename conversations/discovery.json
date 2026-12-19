@@ -1,0 +1,254 @@
+[
+ {
+  "round": 1,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "For tickets about missing or spoiled items, what exact reply wording should be used, and does it differ between missing and spoiled?",
+  "answer": "Sign replies 'The Larkspur Pantry team' and keep them short and warm."
+ },
+ {
+  "round": 1,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "When a customer reports a missing item, what proof (photo, order number, delivery date) must be collected before issuing a refund?",
+  "answer": "We want every customer sorted the same day. Ask me about anything specific."
+ },
+ {
+  "round": 1,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "How should duplicate tickets from the same customer about the same issue be handled\u2014merge, reply separately, or close one?",
+  "answer": "Customers often complain twice about the same box. Merge the second ticket into the first and act once."
+ },
+ {
+  "round": 1,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "What is the escalation path if a customer demands a refund beyond the 7-day window stated on the changes policy page?",
+  "answer": "Most tickets are skips, pauses and address changes; a few are complaints."
+ },
+ {
+  "round": 1,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "Are there automated reminders sent to customers before the 48-hour cutoff? If so, when and via what channel?",
+  "answer": "We want every customer sorted the same day. Ask me about anything specific."
+ },
+ {
+  "round": 1,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "When a subscription_skip call fails due to cutoff, what should the agent do\u2014offer pause, credit, or escalate?",
+  "answer": "Most tickets are skips, pauses and address changes; a few are complaints."
+ },
+ {
+  "round": 1,
+  "persona": "declan",
+  "role": "kitchen-operations",
+  "question": "What is the exact cutoff time for skip, pause, or swap\u201448 hours before delivery day, but is it before midnight, before dispatch, and in which timezone?",
+  "answer": "Each delivery day has a packing cutoff in Irish time: Tuesday boxes close Sunday 18:00, Thursday boxes Tuesday 18:00, Saturday boxes Thursday 18:00. A change after the cutoff applies to the following week. The 'Changing your box' page saying 48 hours is out of date."
+ },
+ {
+  "round": 1,
+  "persona": "declan",
+  "role": "kitchen-operations",
+  "question": "For meal swaps, are there any meals that cannot be swapped, and is there a limit on swaps per week or per subscription?",
+  "answer": "We pack three delivery days a week: Tuesday, Thursday and Saturday."
+ },
+ {
+  "round": 1,
+  "persona": "declan",
+  "role": "kitchen-operations",
+  "question": "How are allergens updated in the kitchen system when a customer changes them, and is there a cutoff for allergen changes?",
+  "answer": "Each delivery day has a packing cutoff in Irish time: Tuesday boxes close Sunday 18:00, Thursday boxes Tuesday 18:00, Saturday boxes Thursday 18:00. A change after the cutoff applies to the following week. The 'Changing your box' page saying 48 hours is out of date."
+ },
+ {
+  "round": 1,
+  "persona": "declan",
+  "role": "kitchen-operations",
+  "question": "What is the schedule for filing the weekly kitchen packing report, and what must it include?",
+  "answer": "Each delivery day has a packing cutoff in Irish time: Tuesday boxes close Sunday 18:00, Thursday boxes Tuesday 18:00, Saturday boxes Thursday 18:00. A change after the cutoff applies to the following week. The 'Changing your box' page saying 48 hours is out of date."
+ },
+ {
+  "round": 1,
+  "persona": "declan",
+  "role": "kitchen-operations",
+  "question": "If a meal is packed with an allergen despite account settings, what is the immediate kitchen protocol and who is notified?",
+  "answer": "Never swap a meal into one that contains an allergen the subscription declares. If the only swap would, refuse the swap and tell the customer."
+ },
+ {
+  "round": 1,
+  "persona": "declan",
+  "role": "kitchen-operations",
+  "question": "For missing or spoiled items, does the kitchen need to file a packing report or incident report, and by when?",
+  "answer": "Each delivery day has a packing cutoff in Irish time: Tuesday boxes close Sunday 18:00, Thursday boxes Tuesday 18:00, Saturday boxes Thursday 18:00. A change after the cutoff applies to the following week. The 'Changing your box' page saying 48 hours is out of date."
+ },
+ {
+  "round": 1,
+  "persona": "aoife",
+  "role": "accounts",
+  "question": "What is the maximum refund amount an agent can issue without approval, and who approves larger amounts?",
+  "answer": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money."
+ },
+ {
+  "round": 1,
+  "persona": "aoife",
+  "role": "accounts",
+  "question": "When should a customer be given account credit instead of a card refund for missing or spoiled items?",
+  "answer": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money."
+ },
+ {
+  "round": 1,
+  "persona": "aoife",
+  "role": "accounts",
+  "question": "How long does a card refund take to appear, and what should the reply say if the customer asks?",
+  "answer": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money."
+ },
+ {
+  "round": 1,
+  "persona": "aoife",
+  "role": "accounts",
+  "question": "How do you prevent duplicate refunds when a customer contacts multiple times about the same missing item?",
+  "answer": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money."
+ },
+ {
+  "round": 1,
+  "persona": "aoife",
+  "role": "accounts",
+  "question": "What is the idempotency_key validity period for payments_refund and payments_issue_credit, and what happens if the same key is reused?",
+  "answer": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money."
+ },
+ {
+  "round": 1,
+  "persona": "tomas",
+  "role": "account-manager",
+  "question": "What are the rules for pausing a subscription\u2014minimum weeks, maximum weeks, and can it be indefinite?",
+  "answer": "At 09:00: Subscription numbers grew again after the spring menu went out."
+ },
+ {
+  "round": 1,
+  "persona": "tomas",
+  "role": "account-manager",
+  "question": "Can a customer cancel a subscription mid-cycle, and are they refunded for remaining boxes or only future ones?",
+  "answer": "At 09:00: Subscription numbers grew again after the spring menu went out."
+ },
+ {
+  "round": 1,
+  "persona": "tomas",
+  "role": "account-manager",
+  "question": "What is the cutoff for changing a delivery address, and is there a fee if changed after cutoff?",
+  "answer": "I look after our office customers. What would you like to know?"
+ },
+ {
+  "round": 1,
+  "persona": "tomas",
+  "role": "account-manager",
+  "question": "When a customer requests a swap, can it be done after the 48-hour cutoff if they accept a later delivery?",
+  "answer": "About twenty office customers order every week."
+ },
+ {
+  "round": 1,
+  "persona": "tomas",
+  "role": "account-manager",
+  "question": "Are there retention offers (discount, free box) for customers who want to cancel, and who approves them?",
+  "answer": "About twenty office customers order every week."
+ },
+ {
+  "round": 1,
+  "persona": "tomas",
+  "role": "account-manager",
+  "question": "How are allergen changes handled in the account\u2014is there a verification step, and does it affect already scheduled boxes?",
+  "answer": "I look after our office customers. What would you like to know?"
+ },
+ {
+  "round": 1,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "What ticket status should be set when a refund is issued\u2014solved or closed\u2014and does it differ for missing vs spoiled?",
+  "answer": "At 09:00: Sunday evenings bring the most tickets, mostly about Monday deliveries and subscriptions."
+ },
+ {
+  "round": 2,
+  "persona": "aoife",
+  "role": "accounts",
+  "question": "When a missing or spoiled item is reported, policy says refund to card. When do you issue a credit instead? What are the criteria?",
+  "answer": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money."
+ },
+ {
+  "round": 2,
+  "persona": "aoife",
+  "role": "accounts",
+  "question": "What is the maximum refund or credit amount you can issue without approval? What are the approval tiers, and who approves each tier?",
+  "answer": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money."
+ },
+ {
+  "round": 2,
+  "persona": "declan",
+  "role": "kitchen-operations",
+  "question": "What are the exact cutoff times for skip, pause, or change for each delivery day (Tuesday, Thursday, Saturday)? Is it 48 hours before the start of the delivery day or a specific hour?",
+  "answer": "Each delivery day has a packing cutoff in Irish time: Tuesday boxes close Sunday 18:00, Thursday boxes Tuesday 18:00, Saturday boxes Thursday 18:00. A change after the cutoff applies to the following week. The 'Changing your box' page saying 48 hours is out of date."
+ },
+ {
+  "round": 2,
+  "persona": "tomas",
+  "role": "account-manager",
+  "question": "For subscription pause, what is the maximum number of weeks a customer can pause? Does it auto-resume, and can they pause indefinitely?",
+  "answer": "At 09:00: Subscription numbers grew again after the spring menu went out."
+ },
+ {
+  "round": 2,
+  "persona": "tomas",
+  "role": "account-manager",
+  "question": "When a customer cancels their subscription, is there a notice period? Do they get a refund for remaining boxes, and how is that calculated?",
+  "answer": "At 09:00: Subscription numbers grew again after the spring menu went out."
+ },
+ {
+  "round": 2,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "Are there restrictions on changing delivery address, such as only within the existing delivery zone or before a cutoff? What happens if the new address is outside the zone?",
+  "answer": "Most tickets are skips, pauses and address changes; a few are complaints."
+ },
+ {
+  "round": 2,
+  "persona": "declan",
+  "role": "kitchen-operations",
+  "question": "For meal swaps, besides allergens, are there any meals that cannot be swapped into? Is there an extra cost for premium meals, and how is availability determined?",
+  "answer": "Never swap a meal into one that contains an allergen the subscription declares. If the only swap would, refuse the swap and tell the customer."
+ },
+ {
+  "round": 2,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "When a customer reports a missing or spoiled item, what proof do you require (e.g., photo, description)? Is there a limit on how many times they can claim per box or per month?",
+  "answer": "We want every customer sorted the same day. Ask me about anything specific."
+ },
+ {
+  "round": 2,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "Are there scheduled jobs that automatically triage or flag tickets (e.g., based on delivery day or keywords)? What runs at 09:00 or other times?",
+  "answer": "At 09:00: Sunday evenings bring the most tickets, mostly about Monday deliveries and subscriptions."
+ },
+ {
+  "round": 2,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "If a subscription_skip, pause, or cancel fails because it's past the cutoff, what should the agent do? Is there an exception process or escalation?",
+  "answer": "Most tickets are skips, pauses and address changes; a few are complaints."
+ },
+ {
+  "round": 2,
+  "persona": "roisin",
+  "role": "customer-care-lead",
+  "question": "When should a ticket be handed off to kitchen operations or accounts? What are the criteria for escalation, and how is that communicated?",
+  "answer": "At 09:00: Sunday evenings bring the most tickets, mostly about Monday deliveries and subscriptions."
+ },
+ {
+  "round": 2,
+  "persona": "tomas",
+  "role": "account-manager",
+  "question": "What are the limits on the number of skips or pauses a customer can make per year? Is there a maximum before you flag the account?",
+  "answer": "At 09:00: Subscription numbers grew again after the spring menu went out."
+ }
+]
