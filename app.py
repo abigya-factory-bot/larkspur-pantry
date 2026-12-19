@@ -2,8 +2,30 @@ import datetime as dt
 
 SIG = "The Larkspur Pantry team"
 DELIV_WD = {"tue": 1, "thu": 3, "sat": 5}
-CUT_WD = {"tue": 6, "thu": 1, "sat": 3}
 CUT_TXT = {"tue": "Sunday 18:00", "thu": "Tuesday 18:00", "sat": "Thursday 18:00"}
+
+
+def _to_irish(d):
+    if d.tzinfo is None:
+        return d
+    try:
+        from zoneinfo import ZoneInfo
+        return d.astimezone(ZoneInfo("Europe/Dublin")).replace(tzinfo=None)
+    except Exception:
+        pass
+    u = d.astimezone(dt.timezone.utc).replace(tzinfo=None)
+    y = u.year
+    mar = dt.date(y, 3, 31)
+    while mar.weekday() != 6:
+        mar -= dt.timedelta(days=1)
+    oct_ = dt.date(y, 10, 31)
+    while oct_.weekday() != 6:
+        oct_ -= dt.timedelta(days=1)
+    start = dt.datetime.combine(mar, dt.time(1, 0))
+    end = dt.datetime.combine(oct_, dt.time(1, 0))
+    if start <= u < end:
+        u += dt.timedelta(hours=1)
+    return u
 
 
 def _now(delivery):
@@ -12,9 +34,7 @@ def _now(delivery):
         d = dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
     except Exception:
         d = dt.datetime.now()
-    if d.tzinfo is not None:
-        d = d.replace(tzinfo=None)
-    return d
+    return _to_irish(d)
 
 
 def _day3(day):
@@ -22,37 +42,56 @@ def _day3(day):
     return d if d in DELIV_WD else None
 
 
-def _before_cutoff(now, day):
+def _week_delivery_date(week, day):
+    d3 = _day3(day)
+    if d3 is None or not week:
+        return None
+    try:
+        y, w = str(week).split("-W")
+        mon = dt.date.fromisocalendar(int(y), int(w), 1)
+    except Exception:
+        return None
+    return mon + dt.timedelta(days=DELIV_WD[d3])
+
+
+def _resolve_week(now, day, week):
+    if week:
+        return week
     d3 = _day3(day)
     if d3 is None:
-        return True
-    cand = None
+        return now.strftime("%G-W%V")
     for i in range(8):
         c = now.date() + dt.timedelta(days=i)
         if c.weekday() == DELIV_WD[d3]:
-            cand = c
-            break
-    if cand is None:
+            return c.strftime("%G-W%V")
+    return now.strftime("%G-W%V")
+
+
+def _before_cutoff(now, day, week=None):
+    d3 = _day3(day)
+    if d3 is None:
         return True
-    back = (cand.weekday() - CUT_WD[d3]) % 7
-    if back == 0:
-        back = 7
-    cut = dt.datetime.combine(cand - dt.timedelta(days=back), dt.time(18, 0))
+    ddate = _week_delivery_date(week, day)
+    if ddate is None:
+        for i in range(8):
+            c = now.date() + dt.timedelta(days=i)
+            if c.weekday() == DELIV_WD[d3]:
+                ddate = c
+                break
+    if ddate is None:
+        return True
+    cut = dt.datetime.combine(ddate - dt.timedelta(days=2), dt.time(18, 0))
     return now < cut
 
 
 def _next_week(week):
     s = str(week or "")
-    if "-W" in s:
-        y, w = s.split("-W", 1)
-        try:
-            y, w = int(y), int(w)
-            if w >= 52:
-                return "%d-W01" % (y + 1)
-            return "%d-W%02d" % (y, w + 1)
-        except Exception:
-            pass
-    return s + "+1"
+    try:
+        y, w = s.split("-W")
+        mon = dt.date.fromisocalendar(int(y), int(w), 1) + dt.timedelta(days=7)
+        return mon.strftime("%G-W%V")
+    except Exception:
+        return s + "+1"
 
 
 def _days_since(ddate, now):
@@ -70,12 +109,28 @@ def _get(world, tool, **kw):
         return None
 
 
+def _ensure_tid(world, tid, *queries):
+    if tid:
+        return tid
+    for q in queries:
+        if not q:
+            continue
+        r = _get(world, "helpdesk_search", query=str(q)) or {}
+        ids = r.get("ticket_ids") or []
+        if ids:
+            return ids[0]
+    return None
+
+
 def _reply(world, store, tid, text, key):
     if not tid:
         return
     if not store.claim("reply:" + key):
         return
-    world.call("helpdesk_reply", ticket_id=tid, text=text, idempotency_key="reply-" + key)
+    try:
+        world.call("helpdesk_reply", ticket_id=tid, text=text, idempotency_key="reply-" + key)
+    except Exception:
+        pass
 
 
 def _status(world, store, tid, status):
@@ -153,6 +208,11 @@ def _classify(b):
         return "address"
     if "swap" in b or "different meal" in b or "change my meal" in b:
         return "swap"
+    if "timezone" in b or "time zone" in b or "irish time" in b:
+        return "timezone"
+    if ("delivery day" in b or "which day" in b or "what day" in b or "days a week" in b
+            or "days do you" in b or "days per week" in b or "deliver on" in b):
+        return "delivery_days"
     return "other"
 
 
@@ -271,10 +331,34 @@ def _missing_spoiled(p, world, store, now, ticket_id=None):
 
 
 def _allergens_of(sub, p):
-    a = p.get("declared_allergens") or (sub or {}).get("allergens") or (sub or {}).get("declared_allergens") or []
+    a = (p.get("declared_allergens") or (sub or {}).get("allergens")
+         or (sub or {}).get("declared_allergens") or [])
     if isinstance(a, str):
         a = [x.strip() for x in a.split(",") if x.strip()]
-    return [str(x) for x in a if x]
+    out = []
+    for x in a:
+        if isinstance(x, dict):
+            x = x.get("name") or x.get("allergen") or ""
+        if x:
+            out.append(str(x))
+    return out
+
+
+def _contains_allergen(meal, allergens):
+    m = str(meal or "").lower()
+    hits = []
+    for a in allergens:
+        al = str(a).lower().strip()
+        if not al:
+            continue
+        if al in m:
+            hits.append(a)
+            continue
+        for w in al.replace(",", " ").replace("/", " ").split():
+            if len(w) >= 3 and w.rstrip("s") in m:
+                hits.append(a)
+                break
+    return hits
 
 
 def _allergen_swap(p, world, store, now, ticket_id=None):
@@ -283,25 +367,29 @@ def _allergen_swap(p, world, store, now, ticket_id=None):
     meal = p.get("meal") or ""
     sub = _get(world, "orders_get_subscription", subscription_id=sub_id) or {} if sub_id else {}
     allergens = _allergens_of(sub, p)
-    hit = [a for a in allergens if a and a.lower() in meal.lower()]
+    hit = _contains_allergen(meal, allergens)
     if hit:
-        _note_event(store, now, "Refused allergen swap: %s contains %s" % (meal, ", ".join(hit)))
+        tid = _ensure_tid(world, tid, sub_id)
+        names = ", ".join(str(x) for x in hit)
+        _note_event(store, now, "Refused allergen swap: %s contains %s" % (meal, names))
         _reply(world, store, tid,
                "Hi — thanks for checking. %s contains %s, which is listed on your account, so we "
-               "can't swap it in. We've kept your current meal. %s" % (meal, ", ".join(hit), SIG),
+               "can't swap it in. We've kept your current meal. %s" % (meal, names, SIG),
                "allerg:" + str(tid))
         _status(world, store, tid, "solved")
         return {"status": "handled", "summary": "refused allergen swap"}
     if not sub_id or not meal:
+        tid = _ensure_tid(world, tid, sub_id)
         _reply(world, store, tid,
                "Hi — thanks for your message. Could you confirm the meal you'd like and your "
                "subscription so we can check it against your allergens? " + SIG, "allerginfo:" + str(tid))
         _status(world, store, tid, "pending")
         return {"status": "handled", "summary": "asked for swap details"}
     day = sub.get("delivery_day") or p.get("delivery_day")
+    week = _resolve_week(now, day, p.get("week"))
     world.call("subscription_swap", subscription_id=sub_id, meal=meal,
                idempotency_key="swap-%s-%s" % (sub_id, meal))
-    if _before_cutoff(now, day):
+    if _before_cutoff(now, day, week):
         text = "Hi — all done, we've swapped in %s for you. %s" % (meal, SIG)
     else:
         text = ("Hi — our %s boxes close at %s Irish time, so this swap will apply to the following "
@@ -309,6 +397,25 @@ def _allergen_swap(p, world, store, now, ticket_id=None):
     _reply(world, store, tid, text, "allergok:" + str(tid))
     _status(world, store, tid, "solved")
     return {"status": "handled", "summary": "allergen-safe swap applied"}
+
+
+def _delivery_days_reply(world, store, tid):
+    _get(world, "kitchen_get_cutoffs")
+    _reply(world, store, tid,
+           "Hi — we pack and deliver three days a week: Tuesday, Thursday and Saturday. " + SIG,
+           "days:" + str(tid))
+    _status(world, store, tid, "solved")
+    return {"status": "handled", "summary": "delivery days answered"}
+
+
+def _timezone_reply(world, store, tid):
+    c = _get(world, "kitchen_get_cutoffs") or {}
+    tz = c.get("tz") or "Europe/Dublin"
+    _reply(world, store, tid,
+           "Hi — all our packing cutoffs are in Irish time (%s). " % tz + SIG,
+           "tz:" + str(tid))
+    _status(world, store, tid, "solved")
+    return {"status": "handled", "summary": "timezone answered"}
 
 
 def _sub_change(p, world, store, now):
@@ -330,16 +437,12 @@ def _sub_change(p, world, store, now):
         return {"status": "handled", "summary": "asked for subscription"}
 
     if ctype == "skip":
-        if not week:
-            _reply(world, store, tid,
-                   "Hi — happy to skip that for you. Which week would you like to skip? " + SIG,
-                   "skipinfo:" + str(tid))
-            _status(world, store, tid, "pending")
-            return {"status": "handled", "summary": "asked which week to skip"}
-        if _before_cutoff(now, day):
+        week = _resolve_week(now, day, week)
+        if _before_cutoff(now, day, week):
             world.call("subscription_skip", subscription_id=sub_id, week=week,
                        idempotency_key="skip-%s-%s" % (sub_id, week))
-            _reply(world, store, tid, "Hi — all done, we've skipped your box for %s. %s" % (week, SIG),
+            _reply(world, store, tid,
+                   "Hi — all done, we've skipped your box for %s. %s" % (week, SIG),
                    "skipok:" + str(tid))
         else:
             nw = _next_week(week)
@@ -378,7 +481,8 @@ def _sub_change(p, world, store, now):
             return {"status": "handled", "summary": "asked which meal to swap"}
         return _allergen_swap({"subscription_id": sub_id, "meal": meal,
                                "declared_allergens": _allergens_of(sub, p),
-                               "delivery_day": day, "ticket_id": tid}, world, store, now, ticket_id=tid)
+                               "delivery_day": day, "week": week, "ticket_id": tid},
+                              world, store, now, ticket_id=tid)
 
     if ctype == "cancel":
         world.call("subscription_cancel", subscription_id=sub_id,
@@ -404,7 +508,7 @@ def _sub_change(p, world, store, now):
                              % order_id, "account-manager")
         world.call("orders_update_address", order_id=order_id, address=address,
                    idempotency_key="addr-%s-%s" % (order_id, str(address)[:40].replace(" ", "_")))
-        if _before_cutoff(now, day):
+        if _before_cutoff(now, day, _resolve_week(now, day, week)):
             text = "Hi — all done, we've updated your delivery address. %s" % SIG
         else:
             text = ("Hi — our %s boxes close at %s Irish time, so this address change will apply "
@@ -433,6 +537,10 @@ def _ticket_created(p, world, store, now):
     day = p.get("delivery_day") or t.get("delivery_day")
     _get(world, "helpdesk_search", query=str(cust or order_id or tid))
     intent = _classify(blob)
+    if intent == "delivery_days":
+        return _delivery_days_reply(world, store, tid)
+    if intent == "timezone":
+        return _timezone_reply(world, store, tid)
     if intent in ("missing", "damaged", "spoiled"):
         return _missing_spoiled({"ticket_id": tid, "order_id": order_id, "item": "",
                                  "type": intent, "photo": None, "delivery_date": None},
