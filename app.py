@@ -14,6 +14,7 @@ DAYS = {"tue": 1, "thu": 3, "sat": 5}
 CUT = {"tue": (6, 18), "thu": (1, 18), "sat": (3, 18)}
 OFFICE_CH = "office-orders"
 LIMIT_CH = "box-desk-approvals"
+KITCHEN_CH = "kitchen"
 
 
 def _handled(s):
@@ -60,6 +61,10 @@ def _status(world, ticket_id, status, key):
           idempotency_key=key)
 
 
+def _norm(s):
+    return str(s or "").lower().strip()
+
+
 def _num(v):
     if isinstance(v, bool):
         return None
@@ -97,7 +102,7 @@ def _week_label(d):
 
 def _cutoff_for(day, d):
     cw, ch = CUT.get(day, (6, 18))
-    back = (d.weekday() - cw) % 7 or 7
+    back = (d.weekday() - cw) % 7
     return datetime.combine(d - timedelta(days=back), datetime.min.time()).replace(hour=ch, tzinfo=DUB)
 
 
@@ -130,16 +135,30 @@ def _resolve_week(day, now, requested):
 
 
 def _day_key(sub):
-    d = str(sub.get("delivery_day") or sub.get("day") or sub.get("delivery") or "").lower()
+    d = _norm(sub.get("delivery_day") or sub.get("day") or sub.get("delivery") or "")
     for k in ("tue", "thu", "sat"):
         if k in d:
             return k
     return "tue"
 
 
+def _variants(a):
+    a = _norm(a)
+    out = set()
+    if not a:
+        return out
+    out.add(a)
+    out.add(a[:-1] if a.endswith("s") else a + "s")
+    for w in a.replace(",", " ").replace("/", " ").split():
+        if len(w) > 2:
+            out.add(w)
+            out.add(w[:-1] if w.endswith("s") else w + "s")
+    return {x for x in out if len(x) > 2}
+
+
 def _allergens(sub):
     al = None
-    for f in ("allergens", "allergen", "declared_allergens", "allergies", "allergy"):
+    for f in ("allergens", "allergen", "declared_allergens", "allergies", "allergy", "dietary_allergens"):
         if sub.get(f):
             al = sub[f]
             break
@@ -151,7 +170,7 @@ def _allergens(sub):
     for a in al:
         if isinstance(a, dict):
             a = a.get("name") or a.get("allergen") or ""
-        s = str(a).lower().strip()
+        s = _norm(a)
         if s:
             out.append(s)
     return out
@@ -161,29 +180,30 @@ def _meal_allergens(sub, meal):
     meals = sub.get("meals") or sub.get("menu") or sub.get("available_meals") or []
     if not isinstance(meals, list):
         return []
-    target = str(meal or "").lower().strip()
+    target = _norm(meal)
     for m in meals:
         if not isinstance(m, dict):
             continue
-        name = str(m.get("name") or m.get("title") or m.get("meal") or "").lower().strip()
-        if name and (name == target or target in name or name in target):
-            al = m.get("allergens") or m.get("allergen") or []
+        name = _norm(m.get("name") or m.get("title") or m.get("meal") or "")
+        mid = _norm(m.get("id") or m.get("meal_id") or "")
+        if not name and not mid:
+            continue
+        if target and (target == name or target == mid or (name and (target in name or name in target))):
+            al = m.get("allergens") or m.get("allergen") or m.get("contains") or []
             if isinstance(al, str):
                 al = [x.strip() for x in al.replace(";", ",").split(",") if x.strip()]
-            return [str(a).lower().strip() for a in al if str(a).strip()]
+            return [_norm(a) for a in al if _norm(a)]
     return []
 
 
 def _allergen_conflict(sub, meal):
-    m = str(meal or "").lower().strip()
-    if not m:
-        return None
+    m = _norm(meal)
     declared = _allergens(sub)
+    if not declared:
+        return None
     for a in declared:
-        if a in m:
-            return a
-        for w in a.replace(",", " ").split():
-            if w and w in m:
+        for v in _variants(a):
+            if v and v in m:
                 return a
     for a in _meal_allergens(sub, meal):
         for d in declared:
@@ -220,12 +240,15 @@ def _build_summary(store, week):
 
 
 def _classify(p, text):
-    blob = (str(p.get("type") or "") + " " + str(text or "")).lower()
+    t = _norm(p.get("type"))
+    blob = (t + " " + str(text or "")).lower()
     if any(w in blob for w in ("spoiled", "spoilt", "mould", "mold", "rotten", "off ")):
         return "spoiled"
     if any(w in blob for w in ("missing", "not arrived", "didn't arrive", "did not arrive", "never arrived")):
         return "missing"
-    if any(w in blob for w in ("swap", "change meal", "different meal", "switch meal")):
+    if any(w in blob for w in ("address", "eircode", "postcode", "move house", "new address")):
+        return "address"
+    if any(w in blob for w in ("swap", "switch meal", "different meal", "change meal")):
         return "swap"
     if "skip" in blob:
         return "skip"
@@ -233,34 +256,53 @@ def _classify(p, text):
         return "pause"
     if "cancel" in blob:
         return "cancel"
-    if any(w in blob for w in ("address", "eircode", "postcode", "move house")):
-        return "address"
     return "other"
 
 
-def _find_original(world, store, tid, cust, order_id, sub_id):
-    q = cust or order_id or sub_id
-    if not q:
-        return None
-    try:
-        res = _call(world, "helpdesk_search", query=str(q))
-    except Exception:
-        return None
-    for other in (res.get("ticket_ids") or []):
-        if other == tid:
+def _photo_of(*srcs):
+    for s in srcs:
+        if not isinstance(s, dict):
             continue
+        for f in ("photo", "photo_url", "attachments", "attachment", "has_photo", "images"):
+            v = s.get(f)
+            if v:
+                return v
+    return None
+
+
+def _find_original(world, store, tid, cust, order_id, sub_id):
+    queries = [q for q in (cust, order_id, sub_id) if q]
+    if not queries:
+        return None
+    seen, cands = set(), []
+    for q in queries:
+        try:
+            res = _call(world, "helpdesk_search", query=str(q))
+        except Exception:
+            continue
+        for other in (res.get("ticket_ids") or []):
+            if other != tid and other not in seen:
+                seen.add(other)
+                cands.append(other)
+    fallback = None
+    for other in cands:
         try:
             t = _call(world, "helpdesk_get_ticket", ticket_id=other)
         except Exception:
-            continue
-        if (t.get("status") or "open") not in ("open", "pending"):
             continue
         if cust and t.get("customer_id") and t.get("customer_id") != cust:
             continue
         if order_id and t.get("order_id") and t.get("order_id") != order_id:
             continue
-        return other
-    return None
+        if sub_id and t.get("subscription_id") and t.get("subscription_id") != sub_id:
+            continue
+        if not (cust or order_id or sub_id):
+            continue
+        if (t.get("status") or "open") in ("open", "pending"):
+            return other
+        if fallback is None:
+            fallback = other
+    return fallback
 
 
 def _request_approval(world, store, ticket_id, channel, subject, amount, reason, pending):
@@ -312,25 +354,31 @@ def _do_change(world, store, ticket_id, cust, sub_id, ctype, week, meal, address
                _idem(ticket_id, "reply", "nosub"))
         _status(world, ticket_id, "pending", _idem(ticket_id, "status", "nosub"))
         return _handled("no subscription")
+    sub = _call(world, "orders_get_subscription", subscription_id=sub_id)
+
+    if ctype == "swap":
+        meals = [m.strip() for m in str(meal or "").split(",") if m.strip()]
+        for mm in meals:
+            conflict = _allergen_conflict(sub, mm)
+            if conflict:
+                if store.claim(f"allergen_refused:{ticket_id}:{mm}"):
+                    _reply(world, ticket_id,
+                           f"Sorry — we can't swap in a meal containing {conflict}. That's on your declared "
+                           f"allergen list, and we never pack a meal with an allergen you've told us about "
+                           f"(R1/R24). Happy to suggest something else.",
+                           _idem(ticket_id, "reply", "allergen"))
+                    _status(world, ticket_id, "solved", _idem(ticket_id, "status", "allergen"))
+                return _handled("allergen swap refused")
+
     if not store.claim(f"action_done:{ticket_id}:{ctype}"):
         return _handled("change already applied")
-    sub = _call(world, "orders_get_subscription", subscription_id=sub_id)
+
     day = _day_key(sub)
     eff, after = _resolve_week(day, now, week)
     if eff is None:
         eff = now.date()
     wk = _week_label(eff)
-    order_id = sub.get("order_id") or sub.get("current_order_id")
-
-    if ctype == "swap":
-        conflict = _allergen_conflict(sub, meal)
-        if conflict:
-            _reply(world, ticket_id,
-                   f"We can't swap in a meal containing {conflict} — that's on your declared allergen list, "
-                   f"and we never pack an allergen you've told us about (R1/R24). Happy to suggest something else.",
-                   _idem(ticket_id, "reply", "allergen"))
-            _status(world, ticket_id, "solved", _idem(ticket_id, "status", "allergen"))
-            return _handled("allergen swap refused")
+    order_id = sub.get("order_id") or sub.get("current_order_id") or sub.get("next_order_id")
 
     if ctype == "pause":
         until = week or wk
@@ -343,9 +391,16 @@ def _do_change(world, store, ticket_id, cust, sub_id, ctype, week, meal, address
             pass
         wk = until
 
-    if ctype == "address" and after:
-        actions = [("teamchat_post", {"channel": "kitchen",
-                    "text": f"Address change for {sub_id} after cutoff — apply to next box ({wk}). New address: {address}"})]
+    if ctype == "address":
+        if after:
+            actions = [("teamchat_post", {"channel": KITCHEN_CH,
+                        "text": f"Address change for {sub_id} after cutoff — apply to next box ({wk}). "
+                                f"New address: {address}"})]
+        elif order_id:
+            actions = [("orders_update_address", {"order_id": order_id, "address": address})]
+        else:
+            actions = [("teamchat_post", {"channel": KITCHEN_CH,
+                        "text": f"Address change for {sub_id} ({wk}): {address}"})]
     else:
         actions = _actions_for(ctype, sub_id, wk, meal, address, order_id)
 
@@ -357,7 +412,7 @@ def _do_change(world, store, ticket_id, cust, sub_id, ctype, week, meal, address
 
     if str(cust).startswith("office-"):
         pending = {"actions": actions, "key": f"{ctype}-{wk}",
-                   "reply": _change_reply(ctype, wk, after) + " Approved by Tomas in #office-orders."}
+                   "reply": _change_reply(ctype, wk, after)}
         return _request_approval(world, store, ticket_id, OFFICE_CH,
                                  f"{ctype} for {sub_id} ({cust})", 0,
                                  f"Office customer {cust} requests {ctype} on {sub_id}", pending)
@@ -377,20 +432,24 @@ def _item_price(order, item):
     items = order.get("items") or order.get("lines") or order.get("meals") or []
     if not isinstance(items, list):
         items = []
-    target = str(item or "").strip().lower()
+    target = _norm(item)
     chosen = None
     if target:
         for it in items:
             if not isinstance(it, dict):
                 continue
-            name = str(it.get("name") or it.get("title") or it.get("meal") or it.get("item") or "").strip().lower()
-            if name and (name == target or target in name or name in target):
-                chosen = it
+            for f in ("name", "title", "meal", "item", "id", "sku", "product", "meal_id"):
+                s = _norm(it.get(f))
+                if s and (s == target or target in s or s in target):
+                    chosen = it
+                    break
+            if chosen:
                 break
     if chosen is None and len(items) == 1 and isinstance(items[0], dict):
         chosen = items[0]
     if chosen is not None:
-        for f in ("price", "amount", "unit_price", "unit_amount", "price_cents", "cost", "total"):
+        for f in ("price", "amount", "unit_price", "unit_amount", "price_cents",
+                  "unit_price_cents", "cost", "total", "value"):
             if chosen.get(f) is not None:
                 a = _amt(chosen.get(f))
                 if a:
@@ -414,13 +473,25 @@ def _money_reply(typ, item, amount):
 def _missing_spoiled(world, store, p, now):
     tid = p.get("ticket_id")
     oid = p.get("order_id")
-    typ = (p.get("type") or "").lower()
+    typ = _norm(p.get("type"))
     item = p.get("item")
-    photo = p.get("photo") or p.get("attachments")
+    photo = _photo_of(p)
     if not store.claim(f"evt:ms:{tid}:{oid}:{item}:{typ}"):
         return _handled("report already processed")
-    order = _call(world, "orders_get", order_id=oid)
-    cust = p.get("customer_id") or order.get("customer_id") or ""
+    cust = p.get("customer_id") or ""
+    order = {}
+    if not oid and cust:
+        try:
+            res = _call(world, "orders_search", customer=cust)
+            ids = res.get("order_ids") or res.get("orders") or []
+            if ids:
+                first = ids[0]
+                oid = first if isinstance(first, str) else (first.get("order_id") or first.get("id"))
+        except Exception:
+            pass
+    if oid:
+        order = _call(world, "orders_get", order_id=oid)
+        cust = cust or order.get("customer_id") or ""
     dd = order.get("delivery_date") or order.get("delivered_at") or order.get("date")
     if dd:
         try:
@@ -434,7 +505,7 @@ def _missing_spoiled(world, store, p, now):
             _status(world, tid, "solved", _idem(tid, "status", "late"))
             return _handled("outside 7-day window")
     amount = _item_price(order, item)
-    if not amount:
+    if not amount and oid:
         try:
             pay = _call(world, "payments_get", order_id=oid)
             amount = _amt(pay.get("amount") or pay.get("total") or pay.get("price"))
@@ -477,17 +548,20 @@ def _ticket_created(world, store, p, now):
 
     orig = _find_original(world, store, tid, cust, order_id, sub_id)
     if orig:
-        _call(world, "helpdesk_merge", ticket_id=tid, into_ticket_id=orig,
-              idempotency_key=_idem(tid, "merge", orig))
-        store.set(f"duplicate:{tid}", orig)
-        _status(world, tid, "solved", _idem(tid, "status", "merged"))
-        tid = orig
+        try:
+            _call(world, "helpdesk_merge", ticket_id=tid, into_ticket_id=orig,
+                  idempotency_key=_idem(tid, "merge", orig))
+            store.set(f"duplicate:{tid}", orig)
+            _status(world, tid, "solved", _idem(tid, "status", "merged"))
+            tid = orig
+        except Exception:
+            pass
 
     kind = _classify(p, text)
     if kind in ("missing", "spoiled"):
         return _missing_spoiled(world, store, {
             "ticket_id": tid, "order_id": order_id, "customer_id": cust, "item": p.get("item"),
-            "type": kind, "photo": p.get("photo") or p.get("attachments") or t.get("attachments"),
+            "type": kind, "photo": _photo_of(p, t),
         }, now)
     if kind in ("skip", "pause", "cancel", "swap", "address"):
         return _do_change(world, store, tid, cust, sub_id, kind,
@@ -520,7 +594,7 @@ def _ticket_duplicate(world, store, p, now):
 
 def _subscription_change(world, store, p, now):
     sub_id = p.get("subscription_id")
-    ctype = (p.get("change_type") or "").lower()
+    ctype = _norm(p.get("change_type"))
     tid = p.get("ticket_id") or f"sub-{sub_id}"
     if not store.claim(f"evt:subchange:{sub_id}:{ctype}:{p.get('week')}:{p.get('meal')}:{p.get('address')}"):
         return _handled("subscription.change already processed")
@@ -565,7 +639,7 @@ def _approval_request(world, store, p, now):
 
 def _approval_decided(world, store, p, now):
     aid = p.get("approval_id")
-    decision = str(p.get("decision") or "").lower()
+    decision = _norm(p.get("decision"))
     if not store.claim(f"evt:approval.decided:{aid}:{decision}"):
         return _handled("approval already processed")
     rec = store.get(f"approval:{aid}") or {}
@@ -602,22 +676,23 @@ def _refund_settled(world, store, p, now):
 
 
 def _schedule(world, store, kind, p, now):
-    job = p.get("job") or kind.split(".", 1)[1]
+    job = _norm(p.get("job") or kind.split(".", 1)[-1])
+    blob = (kind + " " + job).lower()
     period = p.get("week") or now.date().isoformat()
     if not store.claim(f"job:{job}:{period}"):
         return _handled(f"{job} already ran for {period}")
-    if "packing" in job or "weekly" in job:
+    if "packing" in blob or "weekly" in blob:
         week = p.get("week") or _week_label(now.date())
         summary = _build_summary(store, week)
         _call(world, "kitchen_file_packing_report", week=week, summary=summary,
               idempotency_key=_idem("kitchen", "packing_report", week))
         return _handled(f"packing report {week}")
-    if "cutoff" in job:
+    if "cutoff" in blob:
         _call(world, "kitchen_get_cutoffs")
         return _handled("cutoffs refreshed")
-    if "reminder" in job or "delivery" in job:
+    if "reminder" in blob or "delivery" in blob:
         _call(world, "teamchat_post", channel="box-desk",
-              text=f"Delivery day {now.date().isoformat()} — Tuesday/Thursday/Saturday boxes go out.",
+              text=f"Delivery-day reminder {now.date().isoformat()} — Tuesday/Thursday/Saturday boxes go out.",
               idempotency_key=_idem("job", "reminders", period))
         return _handled("reminders sent")
     return _handled(f"no-op schedule {job}")
