@@ -1,2 +1,3 @@
 {"number": 1, "title": "Discovery and mold", "body": "Interview the client's people, write the mold."}
 {"number": 2, "title": "Plan, implement v1.0.0", "body": "Build the app from the mold; release only when the holdout gate passes."}
+{"number": 3, "title": "Emergency release", "body": "The pipeline failed: mark_build_complete failed: {\"data\":null,\"error\":{\"code\":\"internal\",\"message\":\"the call failed; try again or ask an operator\"},\"grade\":null,\"ok\":false}"}
