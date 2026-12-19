@@ -1,489 +1,282 @@
 {
  "product": "Larkspur Pantry Box Desk",
- "summary": "A ticket-to-systems desk for Larkspur Pantry that handles skip, pause, cancel, address change, meal swap, missing item, spoiled item, and allergen-related customer requests end to end. It applies Irish-time kitchen packing cutoffs, merges duplicate tickets, routes money movement through accounts rules, prevents allergen-containing swaps, files kitchen reports, and keeps replies short, warm, and signed by The Larkspur Pantry team.",
+ "summary": " box desk handles customer tickets end to end for skips, pauses, cancellations, address changes, meal swaps, missing items, and spoiled items. It enforces Irish-time packing cutoffs, allergen safety, refund vs credit rules, office-customer approvals, duplicate-ticket merging, and kitchen packing reports.",
  "success_measures": [
-  "Same-day resolution for standard skip, pause, address, swap, missing, and spoiled tickets where possible.",
-  "Zero allergen-containing swaps or packs against declared allergens.",
-  "No duplicate refunds or credits for the same item, box, or order.",
-  "Kitchen receives accurate cutoff decisions and weekly packing reports.",
-  "Accounts receives approval requests before any out-of-policy money movement."
+  "All customer tickets resolved same day",
+  "No allergen swaps into declared allergens",
+  "Refunds/credits match policy and packing reports",
+  "Cutoff changes applied to correct week",
+  "Duplicate tickets merged and acted once",
+  "Office orders approved in #office-orders before action"
  ],
  "delivery_kinds": [
   {
    "kind": "ticket.created",
-   "payload": "ticket_id, customer_id, channel, subject, body, order_id, subscription_id, delivery_day",
-   "behaviour": "Load ticket, search existing tickets/orders/subscription, classify intent, apply rules, reply, set status."
+   "payload": "ticket_id, customer_id, type, order_id, subscription_id, message, attachments",
+   "behaviour": "Classify ticket, check cutoff, allergen, office status, duplicate; route to appropriate action."
   },
   {
    "kind": "ticket.duplicate",
-   "payload": "ticket_id, duplicate_of_ticket_id",
-   "behaviour": "Merge second ticket into first with helpdesk_merge and act once."
+   "payload": "ticket_id, original_ticket_id",
+   "behaviour": "Merge second ticket into first using helpdesk_merge with idempotency key; act once."
   },
   {
-   "kind": "subscription.change.requested",
-   "payload": "subscription_id, change_type, week, meal, until_week, address",
-   "behaviour": "Check packing cutoff in Irish time, call subscription_skip/pause/swap/cancel or orders_update_address, reply with next-week application if after cutoff."
+   "kind": "subscription.change",
+   "payload": "subscription_id, change_type, week, meal, address",
+   "behaviour": "Validate Irish-time cutoff, allergen rule, office approval; call subscription_skip/pause/cancel/swap or orders_update_address."
   },
   {
-   "kind": "missing_spoiled.reported",
-   "payload": "ticket_id, order_id, item, type, photo, delivery_date",
-   "behaviour": "Missing: refund card at meal price. Spoiled: require photo, issue store credit. Check payments_get for duplicates. Merge duplicate tickets."
+   "kind": "missing_or_spoiled.report",
+   "payload": "ticket_id, order_id, item, type, photo",
+   "behaviour": "Missing: refund to card at meal price. Spoiled: store credit only with photo; without photo ask for one and move no money."
   },
   {
-   "kind": "allergen.swap.requested",
-   "payload": "subscription_id, meal, declared_allergens",
-   "behaviour": "Refuse swap if meal contains declared allergen; otherwise apply swap if before cutoff."
+   "kind": "kitchen.packing_report",
+   "payload": "week, summary",
+   "behaviour": "File weekly packing report with ISO week and summary of missing/spoiled items and swaps."
+  },
+  {
+   "kind": "approval.request",
+   "payload": "channel, subject, amount, reason",
+   "behaviour": "Request approval for office orders or above limit; wait for approval before action."
   }
  ],
  "rules": [
   {
    "id": "R1",
-   "text": "Customers must declare allergens in their account before boxes are packed.",
-   "source": "policy page allergens",
+   "text": "Never pack or swap a meal containing an allergen declared in the subscription.",
+   "source": "policy page allergens, declan/kitchen-operations",
    "default": false,
-   "reason": "Allergen policy page requires account-level allergen declaration."
+   "reason": "Allergen safety is non-negotiable."
   },
   {
    "id": "R2",
-   "text": "Never pack or swap a meal containing an allergen declared on the subscription.",
-   "source": "policy page allergens; declan/kitchen-operations",
+   "text": "Customers declare allergens in their account; future swaps must respect declared allergens.",
+   "source": "policy page allergens",
    "default": false,
-   "reason": "Core allergen safety rule from policy and kitchen operations."
+   "reason": "Policy requires allergen declaration."
   },
   {
    "id": "R3",
-   "text": "If the only available swap would contain a declared allergen, refuse the swap and tell the customer.",
+   "text": "Tuesday boxes close Sunday 18:00 Irish time; Thursday boxes close Tuesday 18:00; Saturday boxes close Thursday 18:00.",
    "source": "declan/kitchen-operations",
    "default": false,
-   "reason": "Kitchen operations explicitly refuses allergen-containing swaps."
+   "reason": "Exact kitchen packing cutoffs."
   },
   {
    "id": "R4",
-   "text": "Pack and deliver on three delivery days per week: Tuesday, Thursday, Saturday.",
+   "text": "A change after the cutoff applies to the following week.",
    "source": "declan/kitchen-operations",
    "default": false,
-   "reason": "Kitchen schedule defines delivery days."
+   "reason": "Kitchen cannot change packed boxes."
   },
   {
    "id": "R5",
-   "text": "All packing cutoffs are in Irish time.",
-   "source": "declan/kitchen-operations",
-   "default": false,
-   "reason": "Cutoffs must use Irish time."
-  },
-  {
-   "id": "R6",
-   "text": "Tuesday boxes close Sunday 18:00 Irish time.",
-   "source": "declan/kitchen-operations",
-   "default": false,
-   "reason": "Exact Tuesday packing cutoff."
-  },
-  {
-   "id": "R7",
-   "text": "Thursday boxes close Tuesday 18:00 Irish time.",
-   "source": "declan/kitchen-operations",
-   "default": false,
-   "reason": "Exact Thursday packing cutoff."
-  },
-  {
-   "id": "R8",
-   "text": "Saturday boxes close Thursday 18:00 Irish time.",
-   "source": "declan/kitchen-operations",
-   "default": false,
-   "reason": "Exact Saturday packing cutoff."
-  },
-  {
-   "id": "R9",
-   "text": "A change after the relevant packing cutoff applies to the following week.",
-   "source": "declan/kitchen-operations",
-   "default": false,
-   "reason": "Kitchen operations defines post-cutoff handling."
-  },
-  {
-   "id": "R10",
-   "text": "The 'Changing your box' page 48-hour rule is out of date and must not be used for cutoff decisions.",
-   "source": "declan/kitchen-operations",
-   "default": false,
-   "reason": "Declan states the 48-hour wording is out of date."
-  },
-  {
-   "id": "R11",
    "text": "Missing items are refunded to the card at the meal's price.",
    "source": "aoife/accounts",
    "default": false,
-   "reason": "Accounts specifies card refund for missing items."
+   "reason": "Accounts policy for missing items."
+  },
+  {
+   "id": "R6",
+   "text": "Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
+   "source": "aoife/accounts",
+   "default": false,
+   "reason": "Accounts policy for spoiled items."
+  },
+  {
+   "id": "R7",
+   "text": "Sign replies 'The Larkspur Pantry team' and keep them short and warm.",
+   "source": "roisin/customer-care-lead",
+   "default": false,
+   "reason": "Brand voice."
+  },
+  {
+   "id": "R8",
+   "text": "Customers often complain twice about the same box. Merge the second ticket into the first and act once.",
+   "source": "roisin/customer-care-lead",
+   "default": false,
+   "reason": "Avoid duplicate actions."
+  },
+  {
+   "id": "R9",
+   "text": "Office customers (customer ids starting office-) require Tomas approval in #office-orders for any refund or change.",
+   "source": "tomas/account-manager",
+   "default": false,
+   "reason": "Office accounts are managed separately."
+  },
+  {
+   "id": "R10",
+   "text": "We pack three delivery days a week: Tuesday, Thursday and Saturday.",
+   "source": "declan/kitchen-operations",
+   "default": false,
+   "reason": "Operational schedule."
+  },
+  {
+   "id": "R11",
+   "text": "Missing or damaged items must be reported within 7 days of delivery date, inclusive.",
+   "source": "default",
+   "default": true,
+   "reason": "Policy says 7 days but does not specify start; assume delivery date."
   },
   {
    "id": "R12",
-   "text": "Spoiled items receive store credit for the meal's price only with a photo.",
-   "source": "aoife/accounts",
-   "default": false,
-   "reason": "Accounts specifies store credit and photo requirement for spoiled items."
+   "text": "Refunds/credits above \u20ac50 require teamchat approval in #box-desk-approvals.",
+   "source": "default",
+   "default": true,
+   "reason": "No threshold given; \u20ac50 is a reasonable low-risk limit."
   },
   {
    "id": "R13",
-   "text": "Without a photo for a spoiled item, ask for a photo and move no money.",
-   "source": "aoife/accounts",
-   "default": false,
-   "reason": "Accounts explicitly blocks credit without photo."
+   "text": "Maximum pause duration is 8 weeks, after which subscription is automatically cancelled.",
+   "source": "default",
+   "default": true,
+   "reason": "No policy; 8 weeks is common."
   },
   {
    "id": "R14",
-   "text": "Missing or damaged items must be reported within 7 days.",
-   "source": "policy page changes",
-   "default": false,
-   "reason": "Policy page sets 7-day contact window."
+   "text": "Cancellation stops future deliveries; current week still charged if after cutoff.",
+   "source": "default",
+   "default": true,
+   "reason": "No policy; aligns with cutoff rules."
   },
   {
    "id": "R15",
-   "text": "Damaged items are refunded to card per the 'Changing your box' policy page.",
-   "source": "policy page changes",
-   "default": false,
-   "reason": "Policy explicitly covers missing or damaged items as card refunds."
+   "text": "Address changes after cutoff apply to next box; if box not shipped, escalate to kitchen.",
+   "source": "default",
+   "default": true,
+   "reason": "No policy; practical fallback."
   },
   {
    "id": "R16",
-   "text": "Duplicate tickets from the same customer about the same issue must be merged: merge the second ticket into the first and act once.",
-   "source": "roisin/customer-care-lead",
-   "default": false,
-   "reason": "Customer care lead requires merging duplicates and acting once."
+   "text": "Multiple meals can be swapped in a single request; no limit per box or week.",
+   "source": "default",
+   "default": true,
+   "reason": "No policy; allow flexibility."
   },
   {
    "id": "R17",
-   "text": "Reply signature must be exactly 'The Larkspur Pantry team'.",
-   "source": "roisin/customer-care-lead",
-   "default": false,
-   "reason": "Customer care lead defines exact signature."
+   "text": "Refunds are processed within 3-5 business days; customer notified automatically.",
+   "source": "default",
+   "default": true,
+   "reason": "No policy; standard processing time."
   },
   {
    "id": "R18",
-   "text": "Replies must be short and warm.",
-   "source": "roisin/customer-care-lead",
-   "default": false,
-   "reason": "Customer care lead defines tone and length."
+   "text": "Use idempotency key pattern: {ticket_id}-{action}-{timestamp} for all mutations.",
+   "source": "default",
+   "default": true,
+   "reason": "No pattern given; ensures idempotency."
   },
   {
    "id": "R19",
-   "text": "Aim to resolve every customer ticket the same day.",
-   "source": "roisin/customer-care-lead",
-   "default": false,
-   "reason": "Customer care lead wants every customer sorted same day."
+   "text": "On tool failure, retry with exponential backoff up to 3 times; if still failing, escalate to teamchat.",
+   "source": "default",
+   "default": true,
+   "reason": "No error handling policy; standard practice."
   },
   {
    "id": "R20",
-   "text": "At 09:00, triage open tickets; Sunday evenings bring the most tickets, mostly about Monday deliveries and subscriptions.",
-   "source": "roisin/customer-care-lead",
-   "default": false,
-   "reason": "Customer care lead notes peak and triage time."
+   "text": "Ticket status: open when created; pending when awaiting customer or approval; solved when action taken; closed after 7 days.",
+   "source": "default",
+   "default": true,
+   "reason": "No status rules given; standard helpdesk flow."
   },
   {
    "id": "R21",
-   "text": "For missing item claims, collect order number and delivery date; no photo is required for card refund.",
+   "text": "kitchen_file_packing_report must be filed weekly on Saturday 20:00 Irish time with ISO week and summary of missing/spoiled items and swaps.",
    "source": "default",
    "default": true,
-   "reason": "Roisin did not specify missing-item proof; order and delivery date are needed to verify the claim."
+   "reason": "No schedule given; weekly after Saturday delivery."
   },
   {
    "id": "R22",
-   "text": "For spoiled item claims, collect a photo before issuing store credit.",
-   "source": "aoife/accounts",
-   "default": false,
-   "reason": "Accounts requires photo for spoiled-item credit."
+   "text": "kitchen_get_cutoffs runs daily at 06:00 Irish time.",
+   "source": "default",
+   "default": true,
+   "reason": "No schedule given; daily refresh."
   },
   {
    "id": "R23",
-   "text": "Before issuing any refund or credit, check payments_get for existing refund or credit on the same order/item and do not duplicate money movement.",
+   "text": "Delivery-day reminders run daily at 08:00 Irish time.",
    "source": "default",
    "default": true,
-   "reason": "Aoife did not answer duplicate-refund prevention; checking payments prevents duplicate refunds."
+   "reason": "No schedule given; daily reminder."
   },
   {
    "id": "R24",
-   "text": "Use a unique idempotency_key for every mutating tool call; reuse the same key only for retries of the same operation.",
-   "source": "default",
-   "default": true,
-   "reason": "Tools require idempotency_key; no validity period was provided."
+   "text": "If a swap would break an allergen rule, refuse the swap and tell the customer.",
+   "source": "declan/kitchen-operations",
+   "default": false,
+   "reason": "Allergen safety."
   },
   {
    "id": "R25",
-   "text": "Refunds and credits are limited to the affected meal's price; larger amounts require approval.",
-   "source": "default",
-   "default": true,
-   "reason": "Aoife states meal-price refunds/credits; no higher agent limit was given."
-  },
-  {
-   "id": "R26",
-   "text": "Request approval for refunds or credits above the affected meal's price via teamchat_request_approval in #accounts.",
-   "source": "default",
-   "default": true,
-   "reason": "Accounts owns money movement; no approval channel was specified."
-  },
-  {
-   "id": "R27",
-   "text": "Pause requests must specify an until_week; pause auto-resumes on that week.",
-   "source": "default",
-   "default": true,
-   "reason": "Tomas did not answer pause rules; subscription_pause requires until_week."
-  },
-  {
-   "id": "R28",
-   "text": "Indefinite pause is not supported; treat as cancellation or escalate to account manager.",
-   "source": "default",
-   "default": true,
-   "reason": "No indefinite pause details were provided; tool requires until_week."
-  },
-  {
-   "id": "R29",
-   "text": "Skip requests apply to a specific week and must be before the packing cutoff for that week; after cutoff, apply to the following week.",
-   "source": "declan/kitchen-operations",
-   "default": false,
-   "reason": "Kitchen cutoff rule applies to skips."
-  },
-  {
-   "id": "R30",
-   "text": "Swap requests apply to a specific meal and must be before the packing cutoff; after cutoff, apply to the following week.",
-   "source": "declan/kitchen-operations",
-   "default": false,
-   "reason": "Kitchen cutoff rule applies to swaps."
-  },
-  {
-   "id": "R31",
-   "text": "Address changes must be before the packing cutoff for the affected delivery; after cutoff, apply to the following week.",
-   "source": "default",
-   "default": true,
-   "reason": "Tomas did not answer address cutoff; kitchen cutoff rule applies."
-  },
-  {
-   "id": "R32",
-   "text": "Address changes outside the existing delivery zone require account manager escalation.",
-   "source": "default",
-   "default": true,
-   "reason": "No delivery-zone policy was given; account manager handles office customers and exceptions."
-  },
-  {
-   "id": "R33",
-   "text": "Allergen changes in the account apply to future boxes; if before the packing cutoff, kitchen must use updated allergens for that week.",
-   "source": "default",
-   "default": true,
-   "reason": "Policy says declare allergens; kitchen cutoff determines when changes apply."
-  },
-  {
-   "id": "R34",
-   "text": "Cancellation requests stop future boxes; boxes already packed or charged are not automatically refunded.",
-   "source": "default",
-   "default": true,
-   "reason": "Tomas did not answer cancellation rules; needed for cancel tickets."
-  },
-  {
-   "id": "R35",
-   "text": "Mid-cycle cancellation refunds for remaining boxes require accounts approval.",
-   "source": "default",
-   "default": true,
-   "reason": "Tomas did not answer cancellation refunds; accounts owns refunds."
-  },
-  {
-   "id": "R36",
-   "text": "If subscription_skip, pause, or cancel fails due to cutoff, offer to apply the change to the following week; if customer declines, escalate to customer care lead.",
-   "source": "default",
-   "default": true,
-   "reason": "Roisin did not answer cutoff failure handling; Declan says after cutoff applies following week."
-  },
-  {
-   "id": "R37",
-   "text": "Refund requests beyond the 7-day window require accounts approval.",
-   "source": "default",
-   "default": true,
-   "reason": "Roisin did not answer out-of-window escalations; policy has 7-day window."
-  },
-  {
-   "id": "R38",
-   "text": "When a refund or credit is issued, set ticket status to solved; close after customer confirmation or 7 days.",
-   "source": "default",
-   "default": true,
-   "reason": "Roisin did not answer status rules; standard helpdesk flow."
-  },
-  {
-   "id": "R39",
-   "text": "One claim per affected item per box; repeated claims on the same box merge into the first.",
-   "source": "default",
-   "default": true,
-   "reason": "Roisin did not answer claim limits; prevents duplicate refunds."
-  },
-  {
-   "id": "R40",
-   "text": "Meal swaps are subject to availability; if the requested meal is unavailable, offer an alternative or apply to following week.",
-   "source": "default",
-   "default": true,
-   "reason": "Declan did not answer swap availability limits."
-  },
-  {
-   "id": "R41",
-   "text": "No retention offers such as discounts or free boxes for cancellation without account manager approval.",
-   "source": "default",
-   "default": true,
-   "reason": "Tomas did not answer retention offers; controls cost."
-  },
-  {
-   "id": "R42",
-   "text": "If a meal is packed with an allergen despite account settings, immediately quarantine the box, notify kitchen operations lead and customer care, do not deliver, and file an incident report.",
-   "source": "default",
-   "default": true,
-   "reason": "Declan only covered swap refusal; safety protocol needed for packing error."
-  },
-  {
-   "id": "R43",
-   "text": "File a weekly kitchen packing report including week and summary of missing/spoiled items, refused allergen swaps, and packing issues.",
-   "source": "default",
-   "default": true,
-   "reason": "kitchen_file_packing_report tool exists; no schedule was given."
-  },
-  {
-   "id": "R44",
-   "text": "Send an automated reminder to customers with upcoming delivery 24 hours before their packing cutoff to make skip, pause, swap, or address changes.",
-   "source": "default",
-   "default": true,
-   "reason": "Roisin did not answer reminder question; policy encourages changes before cutoff."
-  },
-  {
-   "id": "R45",
-   "text": "For missing or damaged complaints, the reply must mention the 7-day contact window.",
-   "source": "policy page changes",
-   "default": false,
-   "reason": "Policy sets 7-day window for missing or damaged reports."
-  },
-  {
-   "id": "R46",
-   "text": "For spoiled item complaints, the reply must request a photo if not already provided before any credit.",
-   "source": "aoife/accounts",
-   "default": false,
-   "reason": "Accounts requires photo before spoiled-item credit."
-  },
-  {
-   "id": "R47",
-   "text": "For cutoff misses, the reply must explain that the change will apply to the following week.",
-   "source": "declan/kitchen-operations",
-   "default": false,
-   "reason": "Kitchen operations defines post-cutoff handling."
-  },
-  {
-   "id": "R48",
-   "text": "Do not promise a refund or credit in customer replies until the payment operation succeeds.",
-   "source": "default",
-   "default": true,
-   "reason": "Avoid promising money movement before tool confirmation."
-  },
-  {
-   "id": "R49",
-   "text": "Use helpdesk_search to find existing tickets for the same customer or order before replying.",
-   "source": "default",
-   "default": true,
-   "reason": "Supports duplicate ticket merge and duplicate refund prevention."
-  },
-  {
-   "id": "R50",
-   "text": "Use orders_get or orders_get_subscription to verify order or subscription details before making changes.",
-   "source": "default",
-   "default": true,
-   "reason": "Needed for accurate cutoff, order, and subscription checks."
-  },
-  {
-   "id": "R51",
-   "text": "Use payments_get before refund or credit to verify order amount and previous payments.",
-   "source": "default",
-   "default": true,
-   "reason": "Prevents wrong amounts and duplicate money movement."
-  },
-  {
-   "id": "R52",
-   "text": "Office customer tickets with special terms route to the account manager.",
+   "text": "Office customers count about twenty.",
    "source": "tomas/account-manager",
    "default": false,
-   "reason": "Tomas states he looks after office customers."
+   "reason": "Context for volume."
   }
  ],
  "approvals": {
-  "limit": null,
-  "channel": "#accounts",
-  "boundary": "above or at-or-above",
-  "notes": "No explicit agent monetary limit was given. Default: refunds or credits above the affected meal's price require approval via teamchat_request_approval in #accounts. Out-of-window refunds, mid-cycle cancellation refunds, and retention offers also require approval."
+  "limit": 50,
+  "channel": "#box-desk-approvals",
+  "boundary": "above",
+  "notes": "Office orders require #office-orders approval for any amount. General refunds/credits above \u20ac50 require teamchat approval."
  },
  "hand_off_to_person": [
-  "accounts for refunds/credits above meal price, out-of-policy refunds, mid-cycle cancellation refunds",
-  "kitchen operations for allergen packing incidents or suspected packing errors",
-  "customer care lead for cutoff exceptions or declined next-week changes",
-  "account manager for address outside delivery zone, office customer special terms, retention offers"
+  "Office orders (customer id starts office-) -> Tomas via #office-orders",
+  "Allergen conflict -> Declan",
+  "Refund/credit above limit -> Accounts via teamchat",
+  "Angry customers -> Roisin"
  ],
- "reply_style": "Short, warm, sign exactly 'The Larkspur Pantry team'. Mention the 7-day contact window for missing or damaged items. For spoiled items, request a photo before credit. For cutoff misses, explain the change applies to the following week. Do not promise money until the payment operation succeeds.",
+ "reply_style": "Short, warm, signed 'The Larkspur Pantry team'. Must mention refund amount or credit and next steps. Apologize for spoiled/missing items.",
  "systems_notes": [
-  "All mutating tools require idempotency_key; reuse only for retries of the same operation.",
-  "helpdesk_merge second ticket into first and act once.",
-  "Check payments_get before refund or credit to prevent duplicate money movement.",
   "Policy page 'Changing your box' 48-hour rule is out of date; use Irish-time packing cutoffs.",
-  "Allergen policy updated 2026-02-01; changes page updated 2025-09-14.",
-  "subscription_pause requires until_week; no indefinite pause.",
-  "subscription_skip and subscription_swap require week or meal; after cutoff apply following week."
+  "Duplicate tickets: merge second into first using helpdesk_merge with idempotency key.",
+  "Use idempotency keys for all mutations.",
+  "Retry failed tool calls with exponential backoff.",
+  "Office customer ids start with 'office-'."
  ],
  "scheduled_jobs": [
-  "09:00 daily: triage open tickets; Sunday evening/Monday prioritize Monday deliveries and subscription tickets (source roisin/customer-care-lead).",
-  "24 hours before each packing cutoff: send reminder to customers with upcoming delivery to make changes (default).",
-  "End of week: file kitchen packing report with week and summary of missing/spoiled items, refused allergen swaps, and packing issues (default)."
+  "kitchen_file_packing_report: weekly on Saturday 20:00 Irish time, ISO week, summary of missing/spoiled items and swaps.",
+  "kitchen_get_cutoffs: daily 06:00 Irish time.",
+  "delivery-day reminders: daily 08:00 Irish time."
  ],
  "decisions": [
   {
-   "decision": "Use kitchen packing cutoffs instead of policy 48-hour rule.",
-   "reason": "Declan states the 48-hour wording is out of date."
+   "decision": "Use Irish-time packing cutoffs instead of 48-hour policy",
+   "reason": "Declan confirmed policy page is out of date."
   },
   {
-   "decision": "Missing items refunded to card; spoiled items store credit only with photo.",
-   "reason": "Aoife accounts rules; policy only says missing or damaged items refund to card."
+   "decision": "Refund missing items to card, spoiled items to store credit with photo",
+   "reason": "Aoife's accounts policy."
   },
   {
-   "decision": "Merge duplicate tickets and act once.",
-   "reason": "Roisin customer care lead requires it."
+   "decision": "Merge duplicate tickets",
+   "reason": "Roisin's instruction to act once."
   },
   {
-   "decision": "Default approval channel #accounts.",
-   "reason": "Accounts owns money movement; no channel was specified."
-  },
-  {
-   "decision": "Default reminders 24 hours before cutoff.",
-   "reason": "Roisin did not answer reminder question; needed to reduce cutoff misses."
+   "decision": "Office orders require Tomas approval",
+   "reason": "Tomas manages office customers."
   }
  ],
  "defaults_to_confirm": [
+  "R11",
+  "R12",
+  "R13",
+  "R14",
+  "R15",
+  "R16",
+  "R17",
+  "R18",
+  "R19",
+  "R20",
   "R21",
-  "R23",
-  "R24",
-  "R25",
-  "R26",
-  "R27",
-  "R28",
-  "R31",
-  "R32",
-  "R33",
-  "R34",
-  "R35",
-  "R36",
-  "R37",
-  "R38",
-  "R39",
-  "R40",
-  "R41",
-  "R42",
-  "R43",
-  "R44",
-  "R48",
-  "R49",
-  "R50",
-  "R51"
+  "R22",
+  "R23"
  ],
  "superseded_rules": [
-  {
-   "id": "S1",
-   "text": "Skip, pause or change your box up to 48 hours before your delivery day.",
-   "source": "policy page changes",
-   "superseded_by": "R6-R10",
-   "reason": "Declan says the 48-hour wording is out of date; use Irish-time packing cutoffs."
-  }
+  "Policy page 'Changing your box' 48-hour cutoff is superseded by Declan's Irish-time packing cutoffs."
  ]
 }
