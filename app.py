@@ -9,11 +9,13 @@ except Exception:
     DUB = timezone(timedelta(hours=1))
 
 SIGN = "The Larkspur Pantry team"
-LIMIT = 5000  # cents, €50 (R12)
+LIMIT = 5000          # cents, €50 general refund/credit (R12)
+MISSING_LIMIT = 2000  # cents, €20 missing-item refund (R26)
 DAYS = {"tue": 1, "thu": 3, "sat": 5}
-CUT = {"tue": (6, 18), "thu": (1, 18), "sat": (3, 18)}
+CUT = {"tue": (6, 18), "thu": (1, 12), "sat": (3, 18)}  # R3: Thu closes Tue 12:00
 OFFICE_CH = "office-orders"
 LIMIT_CH = "box-desk-approvals"
+ACCOUNTS_CH = "accounts"
 
 
 def _handled(s):
@@ -192,9 +194,13 @@ def _allergen_conflict(sub, meal):
     return None
 
 
-def _approval_channel(cust, amount):
+def _approval_channel(cust, amount, typ):
     if str(cust).startswith("office-"):
         return OFFICE_CH
+    if typ == "missing":
+        if amount is not None and amount > MISSING_LIMIT:
+            return ACCOUNTS_CH
+        return None
     if amount is not None and amount > LIMIT:
         return LIMIT_CH
     return None
@@ -403,12 +409,20 @@ def _item_price(order, item):
     return 0
 
 
-def _money_reply(typ, item, amount):
+def _money_reply(typ, item, amount, channel=None):
     what = item or "your meal"
+    tail = ""
+    if channel == ACCOUNTS_CH:
+        tail = " Aoife approved it in #accounts."
+    elif channel == OFFICE_CH:
+        tail = " Tomas approved it in #office-orders."
+    elif channel == LIMIT_CH:
+        tail = " Approved in #box-desk-approvals."
     if typ == "missing":
         return (f"Hi! Sorry {what} was missing. We've refunded {_eur(amount)} to your card — "
-                f"it lands in 3–5 business days (R5).")
-    return (f"Hi! Sorry {what} arrived spoiled. We've added {_eur(amount)} store credit to your account (R6).")
+                f"it lands in 3–5 business days (R5).{tail}")
+    return (f"Hi! Sorry {what} arrived spoiled. We've refunded {_eur(amount)} to your card — "
+            f"it lands in 3–5 business days (R6).{tail}")
 
 
 def _missing_spoiled(world, store, p, now):
@@ -442,16 +456,17 @@ def _missing_spoiled(world, store, p, now):
             pass
     if typ == "spoiled" and not photo:
         _reply(world, tid,
-               "So sorry about that. Could you send a photo of the spoiled item? Once we have it we'll add "
-               "store credit for the meal (R6).", _idem(tid, "reply", "photo"))
+               "So sorry about that. Could you send a photo of the spoiled item? Once we have it we'll refund "
+               "the meal to your card (R6).", _idem(tid, "reply", "photo"))
         _status(world, tid, "pending", _idem(tid, "status", "photo"))
         return _handled("asked for photo")
-    tool = "payments_refund" if typ == "missing" else "payments_issue_credit"
-    reason = "Missing item refund (R5)" if typ == "missing" else "Spoiled item credit (R6)"
-    ch = _approval_channel(cust, amount)
+    tool = "payments_refund"
+    reason = "Missing item refund (R5)" if typ == "missing" else "Spoiled item refund (R6)"
+    ch = _approval_channel(cust, amount, typ)
     if ch:
         pending = {"actions": [(tool, {"order_id": oid, "amount": amount, "reason": reason})],
-                   "key": f"{typ}-{oid}-{item}", "reply": _money_reply(typ, item, amount)}
+                   "key": f"{typ}-{oid}-{item}",
+                   "reply": _money_reply(typ, item, amount, ch)}
         return _request_approval(world, store, tid, ch, f"{typ} {item} on {oid}", amount, reason, pending)
     _call(world, tool, order_id=oid, amount=amount, reason=reason,
           idempotency_key=_idem(tid, typ, f"{oid}-{item}"))
