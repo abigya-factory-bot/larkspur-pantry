@@ -226,19 +226,28 @@ def _build_summary(store, week):
 
 
 def _classify(p, text):
-    blob = (str(p.get("type") or "") + " " + str(text or "")).lower()
-    if any(w in blob for w in ("spoiled", "spoilt", "mould", "mold", "rotten", "off ")):
-        return "spoiled"
-    if any(w in blob for w in ("missing", "not arrived", "didn't arrive", "did not arrive", "never arrived")):
+    t = str(p.get("type") or "").lower().strip()
+    if "missing" in t:
         return "missing"
-    if any(w in blob for w in ("swap", "change meal", "different meal", "switch meal")):
-        return "swap"
+    if "spoil" in t:
+        return "spoiled"
+    if t in ("skip", "pause", "cancel", "swap", "address"):
+        return t
+    blob = str(text or "").lower()
+    if any(w in blob for w in ("spoiled", "spoilt", "mould", "mold", "rotten",
+                               "was off", "went off", "smelled off", "smelt off")):
+        return "spoiled"
+    if any(w in blob for w in ("missing", "not arrived", "didn't arrive",
+                               "did not arrive", "never arrived")):
+        return "missing"
     if "skip" in blob:
         return "skip"
     if "pause" in blob:
         return "pause"
     if "cancel" in blob:
         return "cancel"
+    if any(w in blob for w in ("swap", "change meal", "different meal", "switch meal")):
+        return "swap"
     if any(w in blob for w in ("address", "eircode", "postcode", "move house")):
         return "address"
     return "other"
@@ -396,12 +405,13 @@ def _item_price(order, item):
     if chosen is None and len(items) == 1 and isinstance(items[0], dict):
         chosen = items[0]
     if chosen is not None:
-        for f in ("price", "amount", "unit_price", "unit_amount", "price_cents", "cost", "total"):
+        for f in ("price", "amount", "unit_price", "unit_amount", "price_cents",
+                  "cost", "total", "price_eur", "unit_price_cents"):
             if chosen.get(f) is not None:
                 a = _amt(chosen.get(f))
                 if a:
                     return a
-    for f in ("total", "total_price", "amount", "subtotal"):
+    for f in ("total", "total_price", "amount", "subtotal", "price", "total_cents"):
         if order.get(f) is not None:
             a = _amt(order.get(f))
             if a:
@@ -429,6 +439,10 @@ def _missing_spoiled(world, store, p, now):
     tid = p.get("ticket_id")
     oid = p.get("order_id")
     typ = (p.get("type") or "").lower()
+    if "spoil" in typ:
+        typ = "spoiled"
+    elif "missing" in typ:
+        typ = "missing"
     item = p.get("item")
     photo = p.get("photo") or p.get("attachments")
     if not store.claim(f"evt:ms:{tid}:{oid}:{item}:{typ}"):
@@ -448,6 +462,8 @@ def _missing_spoiled(world, store, p, now):
             _status(world, tid, "solved", _idem(tid, "status", "late"))
             return _handled("outside 7-day window")
     amount = _item_price(order, item)
+    if not amount:
+        amount = _amt(p.get("price") or p.get("amount"))
     if not amount:
         try:
             pay = _call(world, "payments_get", order_id=oid)
