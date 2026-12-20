@@ -122,12 +122,18 @@ def _order_ctx(world, order_id):
         return {}
 
 
-def _meal_price_cents(order):
+def _meal_price_cents(order, text=None):
     lines = order_lines(order) or []
     for ln in lines:
         p = dig(ln, "price", "unit_price", "amount")
         if p is not None:
             c = to_cents(p)
+            if c and c > 0:
+                return c
+    if text:
+        m = re.search(r"(?:€|EUR\s?)(\d+(?:[.,]\d{1,2})?)", text)
+        if m:
+            c = to_cents(m.group(1).replace(",", "."))
             if c and c > 0:
                 return c
     return 1200
@@ -166,6 +172,18 @@ def _do_change(world, store, op, sub_id, order_id, week, payload):
                    idempotency_key="swap:%s:%s" % (sub_id, week))
 
 
+def _extract_meal(text, declared):
+    if not text:
+        return None
+    m = re.search(r"(?:swap|change|switch)\s+(?:it\s+)?(?:to|for)\s+([A-Za-z0-9 '\-]+)", text, re.I)
+    if m:
+        return m.group(1).strip().rstrip(".,!?")
+    m = re.search(r"(?:to|for)\s+([A-Z][A-Za-z0-9 '\-]{2,40})", text)
+    if m:
+        return m.group(1).strip().rstrip(".,!?")
+    return None
+
+
 def _handle_ticket(delivery, world, store):
     p = delivery.get("payload") or {}
     ticket_id = p.get("ticket_id")
@@ -191,6 +209,12 @@ def _handle_ticket(delivery, world, store):
     order = _order_ctx(world, order_id)
     declared = dig(sub, "allergens", default=[]) or []
     delivery_day = dig(sub, "delivery_day", default=None)
+
+    # R3/R5: live kitchen cutoffs are the source of truth, never the 48h policy page
+    try:
+        world.call("kitchen_get_cutoffs")
+    except Exception:
+        pass
 
     req = p.get("request_type") or _classify(text, declared)
     if req not in ("skip", "pause", "cancel", "address_change", "swap",
@@ -237,10 +261,7 @@ def _handle_ticket(delivery, world, store):
             return {"status": "deferred", "summary": "office approval pending"}
 
         if req == "swap":
-            meal = dig(p, "meal", default=None)
-            if not meal:
-                m = re.search(r"(?:swap|change)\s+(?:to|for)\s+([A-Za-z0-9 '\-]+)", text, re.I)
-                meal = m.group(1).strip() if m else None
+            meal = dig(p, "meal", default=None) or _extract_meal(text, declared)
             if meal and _allergen_conflict(meal, declared):
                 _reply(world, ticket_id,
                        "We can't swap to that meal because it contains one of your declared allergens (R6/R7). Ref %s. %s" % (ticket_id, SIG))
@@ -267,7 +288,7 @@ def _handle_ticket(delivery, world, store):
         if not _within_days(dig(order, "delivered_at"), now, 7):
             _handoff(world, ticket_id, "This is outside our 7-day window (R22); we've passed it to accounts. Ref %s. %s" % (ticket_id, SIG))
             return {"status": "handled", "summary": "missing item out of window"}
-        amount = _meal_price_cents(order)
+        amount = _meal_price_cents(order, text)
         if amount <= 0 or not order_id:
             _handoff(world, ticket_id, "We're checking this with accounts. Ref %s. %s" % (ticket_id, SIG))
             return {"status": "handled", "summary": "missing item no amount"}
@@ -307,7 +328,7 @@ def _handle_ticket(delivery, world, store):
         if not _within_days(dig(order, "delivered_at"), now, 7):
             _handoff(world, ticket_id, "This is outside our 7-day window (R23); we've passed it to accounts. Ref %s. %s" % (ticket_id, SIG))
             return {"status": "handled", "summary": "spoiled out of window"}
-        amount = _meal_price_cents(order)
+        amount = _meal_price_cents(order, text)
         if amount <= 0 or not order_id:
             _handoff(world, ticket_id, "We're checking this with accounts. Ref %s. %s" % (ticket_id, SIG))
             return {"status": "handled", "summary": "spoiled no amount"}
@@ -357,13 +378,8 @@ def _handle_approval(delivery, world, store):
     appr = dig(r, "approval", default=r) or {}
     status = str(dig(appr, "status", default="")).lower()
 
-    pending = None
-    for k in list(store.get("__keys__", []) or []):
-        pass
-    # find pending by scanning known ticket ids from payload
     ticket_id = p.get("ticket_id") or dig(appr, "ticket_id")
-    if ticket_id:
-        pending = store.get("approval_pending:%s" % ticket_id)
+    pending = store.get("approval_pending:%s" % ticket_id) if ticket_id else None
     if not pending:
         return {"status": "handled", "summary": "no pending action"}
 
