@@ -209,9 +209,14 @@ def _handle_ticket(delivery, world, store):
         return {"status": "handled", "summary": "no ticket id"}
     now = _now(delivery)
 
+    # R1/R4: dedupe repeated ticket.created deliveries for the same ticket.
+    if not store.claim("ticket_seen:%s" % ticket_id):
+        return {"status": "handled", "summary": "ticket already handled"}
+
     try:
         ticket = _ticket_ctx(world, ticket_id)
     except Exception:
+        store.set("ticket_seen:%s" % ticket_id, False)
         return {"status": "handled", "summary": "ticket read failed"}
 
     if dig(ticket, "merged_into"):
@@ -276,6 +281,7 @@ def _handle_ticket(delivery, world, store):
 
         if req == "swap":
             meal = dig(p, "meal", default=None) or _extract_meal(text, declared)
+            # R6/R7/R15: refuse outright if the requested meal contains a declared allergen.
             if meal and _allergen_conflict(meal, declared):
                 _reply(world, ticket_id,
                        "We can't swap to that meal because it contains one of your declared allergens (R6/R7). Ref %s. %s" % (ticket_id, SIG))
