@@ -2,8 +2,10 @@ import re
 from datetime import datetime, timedelta
 
 SIG = "The Box Desk Team"
-CUTOFFS = {"tue": ("sun", 18), "thu": ("tue", 18), "sat": ("thu", 18)}
+# R33: Thursday cutoff moved to Tuesday 12:00; Tue/Sat unchanged.
+CUTOFFS = {"tue": ("sun", 18), "thu": ("tue", 12), "sat": ("thu", 18)}
 WD = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+APPROVAL_LIMIT = 2000  # R31: over EUR20 (cents) needs Aoife in #accounts
 
 
 def _now(delivery):
@@ -98,8 +100,7 @@ def _office(customer_id):
 
 def _ticket_ctx(world, ticket_id):
     t = world.call("helpdesk_get_ticket", ticket_id=ticket_id)
-    ticket = dig(t, "ticket", default=t) or {}
-    return ticket
+    return dig(t, "ticket", default=t) or {}
 
 
 def _sub_ctx(world, sub_id):
@@ -184,6 +185,20 @@ def _extract_meal(text, declared):
     return None
 
 
+def _request_approval(world, store, ticket_id, channel, subject, amount, reason, pending):
+    if not store.claim("approval_pending:%s" % ticket_id):
+        return True
+    try:
+        world.call("teamchat_request_approval", channel=channel, subject=subject,
+                   amount=amount, reason=reason,
+                   idempotency_key="appr:%s" % ticket_id)
+    except Exception:
+        store.set("approval_pending:%s" % ticket_id, None)
+        return False
+    store.set("approval_pending:%s" % ticket_id, pending)
+    return True
+
+
 def _handle_ticket(delivery, world, store):
     p = delivery.get("payload") or {}
     ticket_id = p.get("ticket_id")
@@ -244,19 +259,15 @@ def _handle_ticket(delivery, world, store):
 
     if req in ("skip", "pause", "cancel", "address_change", "swap"):
         if _office(customer_id):
-            if store.claim("approval_pending:%s" % ticket_id):
-                try:
-                    world.call("teamchat_request_approval", channel="office-orders",
-                               subject="Office %s on %s" % (req, ticket_id),
-                               amount=0,
-                               reason="Office customer %s requests %s" % (customer_id, req),
-                               idempotency_key="appr:%s" % ticket_id)
-                except Exception:
-                    _handoff(world, ticket_id, "We're checking with your account manager and will confirm shortly. Ref %s. %s" % (ticket_id, SIG))
-                    return {"status": "handled", "summary": "approval request failed"}
-                store.set("approval_pending:%s" % ticket_id,
-                          {"op": req, "sub_id": sub_id, "order_id": order_id,
-                           "week": week, "payload": text, "ticket_id": ticket_id})
+            ok = _request_approval(
+                world, store, ticket_id, "office-orders",
+                "Office %s on %s" % (req, ticket_id), 0,
+                "Office customer %s requests %s" % (customer_id, req),
+                {"op": req, "sub_id": sub_id, "order_id": order_id,
+                 "week": week, "payload": text, "ticket_id": ticket_id})
+            if not ok:
+                _handoff(world, ticket_id, "We're checking with your account manager and will confirm shortly. Ref %s. %s" % (ticket_id, SIG))
+                return {"status": "handled", "summary": "approval request failed"}
             _status(world, ticket_id, "pending")
             return {"status": "handled", "summary": "office approval requested"}
 
@@ -293,20 +304,30 @@ def _handle_ticket(delivery, world, store):
             _handoff(world, ticket_id, "We're checking this with accounts. Ref %s. %s" % (ticket_id, SIG))
             return {"status": "handled", "summary": "missing item no amount"}
         if _office(customer_id):
-            if store.claim("approval_pending:%s" % ticket_id):
-                try:
-                    world.call("teamchat_request_approval", channel="office-orders",
-                               subject="Office refund %s" % ticket_id, amount=amount,
-                               reason="Missing item refund for %s" % order_id,
-                               idempotency_key="appr:%s" % ticket_id)
-                except Exception:
-                    _handoff(world, ticket_id, "We're checking with your account manager. Ref %s. %s" % (ticket_id, SIG))
-                    return {"status": "handled", "summary": "approval failed"}
-                store.set("approval_pending:%s" % ticket_id,
-                          {"op": "refund", "order_id": order_id, "amount": amount,
-                           "ticket_id": ticket_id})
+            ok = _request_approval(
+                world, store, ticket_id, "office-orders",
+                "Office refund %s" % ticket_id, amount,
+                "Missing item refund for %s" % order_id,
+                {"op": "refund", "order_id": order_id, "amount": amount,
+                 "ticket_id": ticket_id})
+            if not ok:
+                _handoff(world, ticket_id, "We're checking with your account manager. Ref %s. %s" % (ticket_id, SIG))
+                return {"status": "handled", "summary": "approval failed"}
             _status(world, ticket_id, "pending")
             return {"status": "handled", "summary": "office refund approval requested"}
+        # R31: refunds over EUR20 need Aoife's approval in #accounts
+        if amount > APPROVAL_LIMIT:
+            ok = _request_approval(
+                world, store, ticket_id, "accounts",
+                "Refund over EUR20 %s" % ticket_id, amount,
+                "Missing item refund for %s" % order_id,
+                {"op": "refund", "order_id": order_id, "amount": amount,
+                 "ticket_id": ticket_id})
+            if not ok:
+                _handoff(world, ticket_id, "We're checking this with accounts. Ref %s. %s" % (ticket_id, SIG))
+                return {"status": "handled", "summary": "approval failed"}
+            _status(world, ticket_id, "pending")
+            return {"status": "handled", "summary": "refund approval requested"}
         try:
             world.call("payments_refund", order_id=order_id, amount=amount,
                        reason="missing item", idempotency_key="refund:%s" % ticket_id)
@@ -322,7 +343,7 @@ def _handle_ticket(delivery, world, store):
         has_photo = bool(attachments)
         if not has_photo:
             _reply(world, ticket_id,
-                   "Sorry to hear that — please send a photo and we'll issue store credit (R9). Ref %s. %s" % (ticket_id, SIG))
+                   "Sorry to hear that — please send a photo and we'll issue a refund (R9). Ref %s. %s" % (ticket_id, SIG))
             _status(world, ticket_id, "pending")
             return {"status": "handled", "summary": "spoiled awaiting photo"}
         if not _within_days(dig(order, "delivered_at"), now, 7):
@@ -333,30 +354,40 @@ def _handle_ticket(delivery, world, store):
             _handoff(world, ticket_id, "We're checking this with accounts. Ref %s. %s" % (ticket_id, SIG))
             return {"status": "handled", "summary": "spoiled no amount"}
         if _office(customer_id):
-            if store.claim("approval_pending:%s" % ticket_id):
-                try:
-                    world.call("teamchat_request_approval", channel="office-orders",
-                               subject="Office credit %s" % ticket_id, amount=amount,
-                               reason="Spoiled item credit for %s" % order_id,
-                               idempotency_key="appr:%s" % ticket_id)
-                except Exception:
-                    _handoff(world, ticket_id, "We're checking with your account manager. Ref %s. %s" % (ticket_id, SIG))
-                    return {"status": "handled", "summary": "approval failed"}
-                store.set("approval_pending:%s" % ticket_id,
-                          {"op": "credit", "order_id": order_id, "amount": amount,
-                           "ticket_id": ticket_id})
+            ok = _request_approval(
+                world, store, ticket_id, "office-orders",
+                "Office refund %s" % ticket_id, amount,
+                "Spoiled item refund for %s" % order_id,
+                {"op": "refund", "order_id": order_id, "amount": amount,
+                 "ticket_id": ticket_id})
+            if not ok:
+                _handoff(world, ticket_id, "We're checking with your account manager. Ref %s. %s" % (ticket_id, SIG))
+                return {"status": "handled", "summary": "approval failed"}
             _status(world, ticket_id, "pending")
-            return {"status": "handled", "summary": "office credit approval requested"}
+            return {"status": "handled", "summary": "office refund approval requested"}
+        # R32: spoiled with photo -> card refund (not credit)
+        if amount > APPROVAL_LIMIT:
+            ok = _request_approval(
+                world, store, ticket_id, "accounts",
+                "Refund over EUR20 %s" % ticket_id, amount,
+                "Spoiled item refund for %s" % order_id,
+                {"op": "refund", "order_id": order_id, "amount": amount,
+                 "ticket_id": ticket_id})
+            if not ok:
+                _handoff(world, ticket_id, "We're checking this with accounts. Ref %s. %s" % (ticket_id, SIG))
+                return {"status": "handled", "summary": "approval failed"}
+            _status(world, ticket_id, "pending")
+            return {"status": "handled", "summary": "refund approval requested"}
         try:
-            world.call("payments_issue_credit", order_id=order_id, amount=amount,
-                       reason="spoiled item", idempotency_key="credit:%s" % ticket_id)
+            world.call("payments_refund", order_id=order_id, amount=amount,
+                       reason="spoiled item", idempotency_key="refund:%s" % ticket_id)
         except Exception:
             _handoff(world, ticket_id, "We're checking this with accounts. Ref %s. %s" % (ticket_id, SIG))
-            return {"status": "handled", "summary": "credit failed"}
+            return {"status": "handled", "summary": "refund failed"}
         _reply(world, ticket_id,
-               "Thanks for the photo — we've added store credit for that meal (R9). Ref %s. %s" % (ticket_id, SIG))
+               "Thanks for the photo — we've refunded that meal to your card (R9/R32). Ref %s. %s" % (ticket_id, SIG))
         _status(world, ticket_id, "solved")
-        return {"status": "handled", "summary": "spoiled credited"}
+        return {"status": "handled", "summary": "spoiled refunded"}
 
     _handoff(world, ticket_id, "Thanks for getting in touch — we're looking into this. Ref %s. %s" % (ticket_id, SIG))
     return {"status": "handled", "summary": "routed to person"}
