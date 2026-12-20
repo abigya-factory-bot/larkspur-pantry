@@ -258,7 +258,7 @@ def _handle_ticket(delivery, world, store):
                           {"op": req, "sub_id": sub_id, "order_id": order_id,
                            "week": week, "payload": text, "ticket_id": ticket_id})
             _status(world, ticket_id, "pending")
-            return {"status": "deferred", "summary": "office approval pending"}
+            return {"status": "handled", "summary": "office approval requested"}
 
         if req == "swap":
             meal = dig(p, "meal", default=None) or _extract_meal(text, declared)
@@ -306,7 +306,7 @@ def _handle_ticket(delivery, world, store):
                           {"op": "refund", "order_id": order_id, "amount": amount,
                            "ticket_id": ticket_id})
             _status(world, ticket_id, "pending")
-            return {"status": "deferred", "summary": "office refund pending"}
+            return {"status": "handled", "summary": "office refund approval requested"}
         try:
             world.call("payments_refund", order_id=order_id, amount=amount,
                        reason="missing item", idempotency_key="refund:%s" % ticket_id)
@@ -346,7 +346,7 @@ def _handle_ticket(delivery, world, store):
                           {"op": "credit", "order_id": order_id, "amount": amount,
                            "ticket_id": ticket_id})
             _status(world, ticket_id, "pending")
-            return {"status": "deferred", "summary": "office credit pending"}
+            return {"status": "handled", "summary": "office credit approval requested"}
         try:
             world.call("payments_issue_credit", order_id=order_id, amount=amount,
                        reason="spoiled item", idempotency_key="credit:%s" % ticket_id)
