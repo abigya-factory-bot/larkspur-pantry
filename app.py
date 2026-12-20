@@ -126,6 +126,9 @@ def _order_ctx(world, order_id):
 def _meal_price_cents(order, text=None):
     lines = order_lines(order) or []
     for ln in lines:
+        kind = str(dig(ln, "kind", default="") or "").lower()
+        if kind and kind != "meal":
+            continue
         p = dig(ln, "price", "unit_price", "amount")
         if p is not None:
             c = to_cents(p)
