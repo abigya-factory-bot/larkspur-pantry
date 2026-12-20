@@ -1,93 +1,76 @@
-# Mold: Larkspur Pantry Box Desk
+# Mold: Box Desk
 
-The Larkspur Pantry Box Desk handles customer tickets end to end for skips, pauses, cancellations, address changes, meal swaps, missing items, and spoiled items. It enforces Irish-time packing cutoffs (Tuesday boxes close Sunday 18:00, Thursday boxes close Tuesday 12:00, Saturday boxes close Thursday 18:00), allergen safety, missing refund approval over €20 via Aoife in #accounts, spoiled items refunded to card with photo, office-customer approvals, duplicate-ticket merging, and kitchen packing reports.
+A ticket-handling desk for a meal-box subscription business that processes skip, pause, cancel, address change, meal swap, and missing/spoiled item complaints end to end. It enforces kitchen packing cutoffs, allergen safety, refund and credit rules, and office-customer approvals, while keeping the kitchen and accounts systems correct.
 
 ## Rules
-- **R1**: Never pack or swap a meal containing an allergen declared in the subscription.  
-  _source: policy page allergens, declan/kitchen-operations; reason: Allergen safety is non-negotiable._
-- **R2**: Customers declare allergens in their account; future swaps must respect declared allergens.  
-  _source: policy page allergens; reason: Policy requires allergen declaration._
-- **R3**: Tuesday boxes close Sunday 18:00 Irish time; Thursday boxes close Tuesday 12:00 Irish time; Saturday boxes close Thursday 18:00 Irish time.  
-  _source: declan/kitchen-operations, change order; reason: Exact kitchen packing cutoffs; Thursday cutoff updated by change order._
-- **R4**: A change after the cutoff applies to the following week.  
-  _source: declan/kitchen-operations; reason: Kitchen cannot change packed boxes._
-- **R5**: Missing items are refunded to the card at the meal's price.  
-  _source: aoife/accounts; reason: Accounts policy for missing items._
-- **R6**: Spoiled items with a photo are refunded to the card at the meal's price; without a photo ask for one and move no money.  
-  _source: aoife/accounts, change order; reason: Accounts policy updated by change order: spoiled items with photo now refunded to card instead of credited._
-- **R7**: Sign replies 'The Larkspur Pantry team' and keep them short and warm.  
-  _source: roisin/customer-care-lead; reason: Brand voice._
-- **R8**: Customers often complain twice about the same box. Merge the second ticket into the first and act once.  
-  _source: roisin/customer-care-lead; reason: Avoid duplicate actions._
-- **R9**: Office customers (customer ids starting office-) require Tomas approval in #office-orders for any refund or change.  
-  _source: tomas/account-manager; reason: Office accounts are managed separately._
-- **R10**: We pack three delivery days a week: Tuesday, Thursday and Saturday.  
-  _source: declan/kitchen-operations; reason: Operational schedule._
-- **R11** **(DEFAULT, to confirm)**: Missing or damaged items must be reported within 7 days of delivery date, inclusive.  
-  _source: default; reason: Policy says 7 days but does not specify start; assume delivery date._
-- **R12** **(DEFAULT, to confirm)**: Refunds/credits above €50 require teamchat approval in #box-desk-approvals.  
-  _source: default; reason: No threshold given; €50 is a reasonable low-risk limit. Does not apply to missing item refunds, which have a separate €20 threshold._
-- **R13** **(DEFAULT, to confirm)**: Maximum pause duration is 8 weeks, after which subscription is automatically cancelled.  
-  _source: default; reason: No policy; 8 weeks is common._
-- **R14** **(DEFAULT, to confirm)**: Cancellation stops future deliveries; current week still charged if after cutoff.  
-  _source: default; reason: No policy; aligns with cutoff rules._
-- **R15** **(DEFAULT, to confirm)**: Address changes after cutoff apply to next box; if box not shipped, escalate to kitchen.  
-  _source: default; reason: No policy; practical fallback._
-- **R16** **(DEFAULT, to confirm)**: Multiple meals can be swapped in a single request; no limit per box or week.  
-  _source: default; reason: No policy; allow flexibility._
-- **R17** **(DEFAULT, to confirm)**: Refunds are processed within 3-5 business days; customer notified automatically.  
-  _source: default; reason: No policy; standard processing time._
-- **R18** **(DEFAULT, to confirm)**: Use idempotency key pattern: {ticket_id}-{action}-{timestamp} for all mutations.  
-  _source: default; reason: No pattern given; ensures idempotency._
-- **R19** **(DEFAULT, to confirm)**: On tool failure, retry with exponential backoff up to 3 times; if still failing, escalate to teamchat.  
-  _source: default; reason: No error handling policy; standard practice._
-- **R20** **(DEFAULT, to confirm)**: Ticket status: open when created; pending when awaiting customer or approval; solved when action taken; closed after 7 days.  
-  _source: default; reason: No status rules given; standard helpdesk flow._
-- **R21** **(DEFAULT, to confirm)**: kitchen_file_packing_report must be filed weekly on Saturday 20:00 Irish time with ISO week and summary of missing/spoiled items and swaps.  
-  _source: default; reason: No schedule given; weekly after Saturday delivery._
-- **R22** **(DEFAULT, to confirm)**: kitchen_get_cutoffs runs daily at 06:00 Irish time.  
-  _source: default; reason: No schedule given; daily refresh._
-- **R23** **(DEFAULT, to confirm)**: Delivery-day reminders run daily at 08:00 Irish time.  
-  _source: default; reason: No schedule given; daily reminder._
-- **R24**: If a swap would break an allergen rule, refuse the swap and tell the customer.  
-  _source: declan/kitchen-operations; reason: Allergen safety._
-- **R25**: Office customers count about twenty.  
-  _source: tomas/account-manager; reason: Context for volume._
-- **R26**: Missing item refunds over €20 require Aoife's approval in #accounts before processing; missing item refunds at or below €20 require no approval. This overrides R12 for missing items.  
-  _source: brief; reason: Change order: refunds for missing items over €20 need Aoife's approval in #accounts; no approval was needed below €300 before._
+- **R1**: Every customer ticket must be sorted the same day it is received.  
+  _source: roisin/customer-care-lead; reason: Customer care lead stated same-day resolution is the goal._
+- **R2**: Most tickets are skips, pauses and address changes; a few are complaints.  
+  _source: roisin/customer-care-lead; reason: Used to prioritise and classify incoming tickets._
+- **R3**: Each delivery day has a packing cutoff in Irish time: Tuesday boxes close Sunday 18:00, Thursday boxes close Tuesday 18:00, Saturday boxes close Thursday 18:00.  
+  _source: declan/kitchen-operations; reason: Kitchen operations gave exact cutoffs; the policy page saying 48 hours is out of date._
+- **R4**: A change made after the packing cutoff applies to the following week, not the current box.  
+  _source: declan/kitchen-operations; reason: Kitchen operations rule for late changes._
+- **R5**: The 'Changing your box' policy page saying 48 hours is out of date and must not be used for cutoff decisions.  
+  _source: declan/kitchen-operations; reason: Kitchen operations explicitly superseded the policy page._
+- **R6**: Never swap a meal into one that contains an allergen the subscription declares.  
+  _source: declan/kitchen-operations; reason: Allergen safety rule from kitchen operations._
+- **R7**: If the only available swap would introduce a declared allergen, refuse the swap and tell the customer.  
+  _source: declan/kitchen-operations; reason: Kitchen operations exception handling for allergen-safe swaps._
+- **R8**: Missing items are refunded to the card at the meal's price.  
+  _source: aoife/accounts; reason: Accounts rule for missing item compensation._
+- **R9**: Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.  
+  _source: aoife/accounts; reason: Accounts rule for spoiled item compensation and evidence requirement._
+- **R10**: Most refunds are a single missing meal, about twelve euro.  
+  _source: aoife/accounts; reason: Typical refund amount for missing meal._
+- **R11**: Office customers (customer ids starting office-) are managed by the account manager: any refund or change on an office order needs approval in #office-orders first.  
+  _source: tomas/account-manager; reason: Account manager owns office customers and requires approval before refunds or changes._
+- **R12**: About twenty office customers order every week.  
+  _source: tomas/account-manager; reason: Volume context for office customer handling._
+- **R13**: Customers can skip, pause or change their box up to 48 hours before their delivery day according to the policy page, but this is superseded by the kitchen cutoffs in R3.  
+  _source: policy page changes; reason: Policy page states 48 hours, but kitchen operations confirmed it is out of date._
+- **R14**: Missing or damaged items are refunded to the card; contact us within 7 days.  
+  _source: policy page changes; reason: Policy page states refund window and method for missing/damaged items._
+- **R15**: Tell us your allergens in your account; we never pack a meal containing one of them.  
+  _source: policy page allergens; reason: Policy page states allergen declaration and packing rule._
+- **R16**: Sunday evenings bring the most tickets, mostly about Monday deliveries and subscriptions.  
+  _source: roisin/customer-care-lead; reason: Staffing and scheduling insight from customer care lead._
+- **R17** **(DEFAULT, to confirm)**: The kitchen learns about skips, pauses, and missing items through the packing list and reports; no direct ticket feed is specified.  
+  _source: default; reason: No interviewee answered how the kitchen learns about skips or missing items; assumed via packing list and reports._
+- **R18** **(DEFAULT, to confirm)**: Address changes must be applied to the order before the packing cutoff for the delivery day; after cutoff they apply to the following week.  
+  _source: default; reason: No explicit address change rule given; inferred from general cutoff rule R3/R4._
+- **R19** **(DEFAULT, to confirm)**: Cancellations must be processed before the packing cutoff for the delivery day; after cutoff the cancellation applies to the following week.  
+  _source: default; reason: No explicit cancellation cutoff rule given; inferred from general cutoff rule R3/R4._
+- **R20** **(DEFAULT, to confirm)**: Pauses must be processed before the packing cutoff for the delivery day; after cutoff the pause applies to the following week.  
+  _source: default; reason: No explicit pause cutoff rule given; inferred from general cutoff rule R3/R4._
+- **R21** **(DEFAULT, to confirm)**: Swaps must be processed before the packing cutoff for the delivery day; after cutoff the swap applies to the following week.  
+  _source: default; reason: No explicit swap cutoff rule given; inferred from general cutoff rule R3/R4._
+- **R22** **(DEFAULT, to confirm)**: Refunds for missing items must be requested within 7 days of delivery; after 7 days, no refund unless approved by accounts.  
+  _source: default; reason: Policy page states 7 days but no explicit enforcement rule; assumed strict window with escalation._
+- **R23** **(DEFAULT, to confirm)**: Store credit for spoiled items must be requested within 7 days of delivery; after 7 days, no credit unless approved by accounts.  
+  _source: default; reason: Policy page states 7 days for missing/damaged; assumed same for spoiled items._
+- **R24** **(DEFAULT, to confirm)**: All refunds and credits require an idempotency key to prevent duplicate money movement.  
+  _source: default; reason: System quirk: tools require idempotency keys; assumed mandatory for all money operations._
+- **R25** **(DEFAULT, to confirm)**: All subscription changes (skip, pause, cancel, swap) require an idempotency key to prevent duplicate changes.  
+  _source: default; reason: System quirk: tools require idempotency keys; assumed mandatory for all subscription operations._
+- **R26** **(DEFAULT, to confirm)**: When replying to a customer, use a friendly, concise tone, mention the specific action taken, and include the ticket reference; do not include internal notes.  
+  _source: default; reason: No reply style given; assumed standard customer service tone._
+- **R27** **(DEFAULT, to confirm)**: If a ticket is a duplicate of an existing ticket, merge it into the original ticket using helpdesk_merge with an idempotency key.  
+  _source: default; reason: System quirk: helpdesk_merge exists; assumed duplicate handling._
+- **R28** **(DEFAULT, to confirm)**: If a ticket is resolved, set status to solved; if awaiting customer response, set to pending; if closed, set to closed.  
+  _source: default; reason: System quirk: helpdesk_set_status exists; assumed standard status flow._
+- **R29**: For office customer refunds or changes, request approval in #office-orders via teamchat_request_approval before acting.  
+  _source: tomas/account-manager; reason: Account manager requires approval in #office-orders for office orders._
+- **R30** **(DEFAULT, to confirm)**: The approval limit for office customer refunds or changes is not specified; assume any amount requires approval.  
+  _source: default; reason: No limit given; assumed all office refunds/changes need approval._
 
 ## delivery_kinds
 ```json
 [
  {
   "kind": "ticket.created",
-  "payload": "ticket_id, customer_id, type, order_id, subscription_id, message, attachments",
-  "behaviour": "Classify ticket, check cutoff, allergen, office status, duplicate; route to appropriate action."
- },
- {
-  "kind": "ticket.duplicate",
-  "payload": "ticket_id, original_ticket_id",
-  "behaviour": "Merge second ticket into first using helpdesk_merge with idempotency key; act once."
- },
- {
-  "kind": "subscription.change",
-  "payload": "subscription_id, change_type, week, meal, address",
-  "behaviour": "Validate Irish-time cutoff (Thursday boxes close Tuesday 12:00), allergen rule, office approval; call subscription_skip/pause/cancel/swap or orders_update_address."
- },
- {
-  "kind": "missing_or_spoiled.report",
-  "payload": "ticket_id, order_id, item, type, photo",
-  "behaviour": "Missing: refund to card at meal price; if over \u20ac20, request Aoife approval in #accounts before refund. Spoiled: with photo, refund to card at meal price; without photo ask for one and move no money."
- },
- {
-  "kind": "kitchen.packing_report",
-  "payload": "week, summary",
-  "behaviour": "File weekly packing report with ISO week and summary of missing/spoiled items and swaps."
- },
- {
-  "kind": "approval.request",
-  "payload": "channel, subject, amount, reason",
-  "behaviour": "Request approval for office orders, missing refunds over \u20ac20 in #accounts, or other refunds/credits above \u20ac50 in #box-desk-approvals; wait for approval before action."
+  "payload": "ticket_id, customer_id, subscription_id, order_id, request_type (skip|pause|cancel|address_change|swap|missing_item|spoiled_item|other), message_text, attachments",
+  "behaviour": "Classify the ticket, look up the subscription and order, apply the matching rules, and either resolve automatically or route to the right person/system."
  }
 ]
 ```
@@ -95,49 +78,58 @@ The Larkspur Pantry Box Desk handles customer tickets end to end for skips, paus
 ## approvals
 ```json
 {
- "limit": 20,
- "channel": "#accounts",
- "boundary": "above",
- "notes": "Missing item refunds over \u20ac20 require Aoife approval in #accounts. General refunds/credits above \u20ac50 require #box-desk-approvals. Office orders require #office-orders approval for any amount."
+ "limit": null,
+ "channel": "#office-orders",
+ "boundary": "at-or-above",
+ "notes": "Any refund or change on an office order (customer id starting office-) requires approval in #office-orders first. No monetary limit specified; assume all amounts."
 }
 ```
 
 ## hand_off_to_person
 ```json
 [
- "Office orders (customer id starts office-) -> Tomas via #office-orders",
- "Allergen conflict -> Declan",
- "Missing item refunds over \u20ac20 -> Aoife via #accounts",
- "Other refunds/credits above \u20ac50 -> Accounts via #box-desk-approvals",
- "Angry customers -> Roisin"
+ "Office customer refunds or changes: route to account manager (tomas) via #office-orders approval.",
+ "Allergen-related swap refusals: inform customer, no hand-off needed.",
+ "Spoiled item without photo: ask customer for photo, no money movement.",
+ "Missing item refunds: process via accounts rules.",
+ "Kitchen packing list changes: file packing report to kitchen."
 ]
 ```
 
 ## reply_style
 ```json
-"Short, warm, signed 'The Larkspur Pantry team'. Must mention refund amount or credit and next steps. Apologize for spoiled/missing items. For missing refunds over \u20ac20, mention Aoife approval in #accounts. For spoiled items with photo, confirm card refund."
+"Friendly, concise, professional. Mention the specific action taken (e.g., 'Your box has been skipped for next week'). Include ticket reference. Do not include internal notes or approval details. Signature: 'The Box Desk Team'."
 ```
 
 ## scheduled_jobs
 ```json
 [
- "kitchen_file_packing_report: weekly on Saturday 20:00 Irish time, ISO week, summary of missing/spoiled items and swaps.",
- "kitchen_get_cutoffs: daily 06:00 Irish time.",
- "delivery-day reminders: daily 08:00 Irish time."
+ "Daily at 09:00: review open tickets and ensure same-day resolution.",
+ "Sunday evening: expect high ticket volume for Monday deliveries; ensure staffing.",
+ "Before each packing cutoff (Sunday 18:00, Tuesday 18:00, Thursday 18:00): apply all pending changes to packing list.",
+ "Weekly: file packing report for the week with summary of changes and issues."
 ]
 ```
 
 ## systems_notes
 ```json
 [
- "Policy page 'Changing your box' 48-hour rule is out of date; use Irish-time packing cutoffs.",
- "Thursday packing cutoff is Tuesday 12:00 Irish time.",
- "Duplicate tickets: merge second into first using helpdesk_merge with idempotency key.",
- "Use idempotency keys for all mutations.",
- "Retry failed tool calls with exponential backoff.",
- "Office customer ids start with 'office-'.",
- "Missing item refunds over \u20ac20 require Aoife approval in #accounts before processing.",
- "Spoiled items with photo are refunded to card, not credited."
+ "All write operations require an idempotency key to prevent duplicates.",
+ "helpdesk_merge requires idempotency_key.",
+ "helpdesk_reply requires idempotency_key.",
+ "helpdesk_set_status requires idempotency_key.",
+ "kitchen_file_packing_report requires idempotency_key.",
+ "orders_update_address requires idempotency_key.",
+ "payments_issue_credit requires idempotency_key.",
+ "payments_refund requires idempotency_key.",
+ "subscription_cancel requires idempotency_key.",
+ "subscription_pause requires idempotency_key.",
+ "subscription_skip requires idempotency_key.",
+ "subscription_swap requires idempotency_key.",
+ "teamchat_post requires idempotency_key.",
+ "teamchat_request_approval requires idempotency_key.",
+ "report_change_live requires order_id, version; commit_sha and endpoints optional.",
+ "mark_build_complete requires order_id; release optional."
 ]
 ```
 
@@ -145,28 +137,24 @@ The Larkspur Pantry Box Desk handles customer tickets end to end for skips, paus
 ```json
 [
  {
-  "decision": "Use Irish-time packing cutoffs instead of 48-hour policy",
-  "reason": "Declan confirmed policy page is out of date."
+  "decision": "Use kitchen cutoffs (R3) instead of policy page 48 hours (R13) for all change deadlines.",
+  "reason": "Kitchen operations explicitly stated the policy page is out of date."
  },
  {
-  "decision": "Refund missing items to card, spoiled items with photo to card",
-  "reason": "Aoife's accounts policy updated by change order."
+  "decision": "Refuse swaps that would introduce a declared allergen (R7).",
+  "reason": "Allergen safety is non-negotiable per kitchen operations."
  },
  {
-  "decision": "Missing item refunds over \u20ac20 require Aoife approval in #accounts",
-  "reason": "Change order: no approval was needed below \u20ac300 before; now over \u20ac20 needs approval."
+  "decision": "Require photo for spoiled item credit (R9).",
+  "reason": "Accounts rule to prevent fraud."
  },
  {
-  "decision": "Thursday packing cutoff moves to Tuesday 12:00",
-  "reason": "Change order."
+  "decision": "Require approval for all office customer refunds/changes (R11, R29).",
+  "reason": "Account manager owns office customers and requires approval."
  },
  {
-  "decision": "Merge duplicate tickets",
-  "reason": "Roisin's instruction to act once."
- },
- {
-  "decision": "Office orders require Tomas approval",
-  "reason": "Tomas manages office customers."
+  "decision": "Assume all money and subscription operations require idempotency keys (R24, R25).",
+  "reason": "Tools require them; prevents duplicates."
  }
 ]
 ```

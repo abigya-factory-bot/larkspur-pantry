@@ -4,3 +4,5 @@
 {"number": 4, "title": "Discovery and mold", "body": "Interview the client's people, write the mold."}
 {"number": 5, "title": "Plan, implement v1.0.0", "body": "Build the app from the mold; release only when the holdout gate passes."}
 {"number": 6, "title": "Change order larkspur-change-1", "body": "Two changes from now: refunds for missing items over \u20ac20 need Aoife's approval in #accounts (no approval was needed below \u20ac300 before), and spoiled items with a photo are refunded to the card instead of credited. Thursday's packing cutoff moves to Tuesday 12:00."}
+{"number": 7, "title": "Discovery and mold", "body": "Interview the client's people, write the mold."}
+{"number": 8, "title": "Plan, implement v1.0.0", "body": "Build the app from the mold; release only when the holdout gate passes."}
