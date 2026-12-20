@@ -184,6 +184,15 @@ def _extract_meal(text, declared):
     return None
 
 
+def _extract_address(text):
+    if not text:
+        return None
+    m = re.search(r"(?:to|at|address is|new address[:\s]+)\s*([^\n\.]+)", text, re.I)
+    if m:
+        return m.group(1).strip()
+    return None
+
+
 def _handle_ticket(delivery, world, store):
     p = delivery.get("payload") or {}
     ticket_id = p.get("ticket_id")
@@ -260,19 +269,27 @@ def _handle_ticket(delivery, world, store):
             _status(world, ticket_id, "pending")
             return {"status": "handled", "summary": "office approval requested"}
 
+        payload = text
         if req == "swap":
             meal = dig(p, "meal", default=None) or _extract_meal(text, declared)
-            if meal and _allergen_conflict(meal, declared):
+            if not meal:
+                _handoff(world, ticket_id, "Which meal would you like instead? Ref %s. %s" % (ticket_id, SIG))
+                return {"status": "handled", "summary": "swap needs meal"}
+            if _allergen_conflict(meal, declared):
                 _reply(world, ticket_id,
                        "We can't swap to that meal because it contains one of your declared allergens (R6/R7). Ref %s. %s" % (ticket_id, SIG))
                 _status(world, ticket_id, "solved")
                 return {"status": "handled", "summary": "swap refused allergen"}
-            if not meal:
-                _handoff(world, ticket_id, "Which meal would you like instead? Ref %s. %s" % (ticket_id, SIG))
-                return {"status": "handled", "summary": "swap needs meal"}
+            payload = meal
+        elif req == "address_change":
+            addr = dig(p, "address", default=None) or _extract_address(text)
+            if not addr:
+                _handoff(world, ticket_id, "What's the new address? Ref %s. %s" % (ticket_id, SIG))
+                return {"status": "handled", "summary": "address needs value"}
+            payload = addr
 
         try:
-            _do_change(world, store, req, sub_id, order_id, week, text)
+            _do_change(world, store, req, sub_id, order_id, week, payload)
         except Exception:
             _handoff(world, ticket_id, "We're looking into this and will confirm shortly. Ref %s. %s" % (ticket_id, SIG))
             return {"status": "handled", "summary": "change failed"}
