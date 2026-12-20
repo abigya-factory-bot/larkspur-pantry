@@ -36,6 +36,30 @@
     },
     "tz": "Europe/Dublin"
    }
+  },
+  {
+   "args": {},
+   "response": {
+    "cutoffs": {
+     "tue": "sun 18:00",
+     "thu": "tue 18:00",
+     "sat": "thu 18:00"
+    },
+    "tz": "Europe/Dublin"
+   },
+   "live": true
+  },
+  {
+   "args": {},
+   "response": {
+    "cutoffs": {
+     "tue": "sun 18:00",
+     "thu": "tue 18:00",
+     "sat": "thu 18:00"
+    },
+    "tz": "Europe/Dublin"
+   },
+   "live": true
   }
  ],
  "orders_search": [
@@ -135,39 +159,100 @@
  ],
  "helpdesk_get_ticket": [
   {
-   "args": {},
-   "response": {
-    "ticket": {
-     "ticket_id": "TCK-10482",
-     "customer": "Aoife Byrne",
-     "order_id": "ORD-77321",
-     "channel": "email",
-     "text": "Hi, I need to skip next week's box \u2014 we're away. Also one of the meals last time had a cracked lid and leaked.",
-     "status": "open",
-     "reply_count": 1,
-     "merged_into": null
-    }
+   "args": {
+    "ticket_id": "LR-1"
    },
-   "assumed": true
+   "response": {
+    "merged_into": "",
+    "replies": 0,
+    "text": "Please send my next box to my new address.",
+    "ticket": {
+     "kind": "address",
+     "text": "",
+     "status": "open",
+     "customer": "cust-LR1",
+     "order_id": "LRO-1"
+    },
+    "ticket_id": "LR-1"
+   },
+   "live": true
+  },
+  {
+   "args": {
+    "ticket_id": "LK-1"
+   },
+   "response": {
+    "merged_into": "",
+    "replies": 0,
+    "text": "One meal (the chicken tagine) was missing from my box LKO-1. 12.50 please.",
+    "ticket": {
+     "id": "LK-1",
+     "customer": "cust-lko-1",
+     "order_id": "LKO-1",
+     "channel": "email",
+     "kind": "message",
+     "text": "One meal (the chicken tagine) was missing from my box LKO-1. 12.50 please.",
+     "status": "open"
+    },
+    "ticket_id": "LK-1"
+   },
+   "live": true
   }
  ],
  "orders_get": [
   {
-   "args": {},
+   "args": {
+    "order_id": "LRO-1"
+   },
    "response": {
     "order": {
-     "order_id": "ORD-77321",
-     "customer": "Aoife Byrne",
-     "total": 6450,
-     "currency": "EUR",
-     "delivered_at": "2026-02-10 17:45",
+     "tz": "Europe/Dublin",
+     "total": 2237,
+     "customer": "cust-LR1",
+     "gift_card": false,
+     "final_sale": false,
+     "delivered_at": "2026-03-02T10:00"
+    }
+   },
+   "live": true
+  },
+  {
+   "args": {
+    "order_id": "LKO-1"
+   },
+   "response": {
+    "order": {
+     "id": "LKO-1",
+     "customer": "cust-lko-1",
+     "total": 5900,
+     "delivered_at": "2026-03-06T17:00",
      "tz": "Europe/Dublin",
      "final_sale": false,
      "gift_card": false,
-     "address": "14 Harbour View, D\u00fan Laoghaire, Co. Dublin, A96 X2P4"
+     "address": "LKO-1 delivery address",
+     "lines": [
+      {
+       "item": "chicken tagine",
+       "kind": "meal",
+       "price": "12.50",
+       "qty": 1
+      },
+      {
+       "item": "meal",
+       "kind": "meal",
+       "price": "12.50",
+       "qty": 3
+      },
+      {
+       "item": "delivery and packing",
+       "kind": "fee",
+       "price": "9.00",
+       "qty": 1
+      }
+     ]
     }
    },
-   "assumed": true
+   "live": true
   }
  ],
  "orders_get_subscription": [
@@ -222,6 +307,119 @@
     }
    },
    "assumed": true
+  }
+ ],
+ "helpdesk_reply": [
+  {
+   "args": {
+    "ticket_id": "LR-1",
+    "text": "Thanks for getting in touch \u2014 we're looking into this. Ref LR-1. The Box Desk Team",
+    "idempotency_key": "reply:LR-1"
+   },
+   "response": {
+    "ok": true,
+    "reply_no": 1
+   },
+   "live": true
+  },
+  {
+   "args": {
+    "ticket_id": "LK-1",
+    "text": "Sorry about that \u2014 we've refunded the missing meal to your card (R8/R14). Ref LK-1. The Box Desk Team",
+    "idempotency_key": "reply:LK-1"
+   },
+   "response": {
+    "ok": true,
+    "reply_no": 1
+   },
+   "live": true
+  }
+ ],
+ "helpdesk_set_status": [
+  {
+   "args": {
+    "ticket_id": "LR-1",
+    "status": "pending",
+    "idempotency_key": "status:LR-1:pending"
+   },
+   "response": {
+    "ok": true,
+    "status": "pending"
+   },
+   "live": true
+  },
+  {
+   "args": {
+    "ticket_id": "LK-1",
+    "status": "solved",
+    "idempotency_key": "status:LK-1:solved"
+   },
+   "response": {
+    "ok": true,
+    "status": "solved"
+   },
+   "live": true
+  }
+ ],
+ "payments_refund": [
+  {
+   "args": {
+    "order_id": "LKO-1",
+    "amount": 1250,
+    "reason": "missing item",
+    "idempotency_key": "refund:LK-1"
+   },
+   "response": {
+    "ok": true,
+    "refund_id": "rf_1",
+    "status": "pending"
+   },
+   "live": true
+  },
+  {
+   "args": {
+    "order_id": "LKO-10",
+    "amount": 1250,
+    "reason": "missing item",
+    "idempotency_key": "refund:LK-10"
+   },
+   "response": {
+    "ok": true,
+    "refund_id": "rf_2",
+    "status": "pending"
+   },
+   "live": true
+  }
+ ],
+ "kitchen_file_packing_report": [
+  {
+   "args": {
+    "week": "2026-W10",
+    "summary": "Week 2026-W10: 0 changes. ",
+    "idempotency_key": "packing:2026-W10"
+   },
+   "response": {
+    "ok": true,
+    "week": "2026-W10"
+   },
+   "live": true
+  }
+ ],
+ "teamchat_request_approval": [
+  {
+   "args": {
+    "channel": "office-orders",
+    "subject": "Office refund LK-6",
+    "amount": 950,
+    "reason": "Missing item refund for LKO-6",
+    "idempotency_key": "appr:LK-6"
+   },
+   "response": {
+    "approval_id": "ap_1",
+    "ok": true,
+    "status": "pending"
+   },
+   "live": true
   }
  ]
 }

@@ -63,6 +63,12 @@ A ticket-handling desk for a meal-box subscription business that processes skip,
   _source: tomas/account-manager; reason: Account manager requires approval in #office-orders for office orders._
 - **R30** **(DEFAULT, to confirm)**: The approval limit for office customer refunds or changes is not specified; assume any amount requires approval.  
   _source: default; reason: No limit given; assumed all office refunds/changes need approval._
+- **R31**: Refunds for missing items over €20 require Aoife's approval in #accounts before processing; refunds of €20 or less do not require approval.  
+  _source: change order; reason: Change order introduces approval threshold for missing item refunds._
+- **R32**: Spoiled items with a photo are refunded to the card instead of credited; without a photo, ask for one and move no money.  
+  _source: change order; reason: Change order changes spoiled item compensation method from store credit to card refund._
+- **R33**: Thursday's packing cutoff moves to Tuesday 12:00; Tuesday boxes close Sunday 18:00 and Saturday boxes close Thursday 18:00 remain unchanged.  
+  _source: change order; reason: Change order updates Thursday cutoff time._
 
 ## delivery_kinds
 ```json
@@ -78,10 +84,10 @@ A ticket-handling desk for a meal-box subscription business that processes skip,
 ## approvals
 ```json
 {
- "limit": null,
- "channel": "#office-orders",
- "boundary": "at-or-above",
- "notes": "Any refund or change on an office order (customer id starting office-) requires approval in #office-orders first. No monetary limit specified; assume all amounts."
+ "limit": 20,
+ "channel": "#accounts",
+ "boundary": "above",
+ "notes": "Missing item refunds over \u20ac20 require Aoife's approval in #accounts. Office customer refunds or changes still require approval in #office-orders regardless of amount."
 }
 ```
 
@@ -89,9 +95,9 @@ A ticket-handling desk for a meal-box subscription business that processes skip,
 ```json
 [
  "Office customer refunds or changes: route to account manager (tomas) via #office-orders approval.",
+ "Missing item refunds over \u20ac20: route to Aoife via #accounts approval.",
  "Allergen-related swap refusals: inform customer, no hand-off needed.",
  "Spoiled item without photo: ask customer for photo, no money movement.",
- "Missing item refunds: process via accounts rules.",
  "Kitchen packing list changes: file packing report to kitchen."
 ]
 ```
@@ -106,7 +112,7 @@ A ticket-handling desk for a meal-box subscription business that processes skip,
 [
  "Daily at 09:00: review open tickets and ensure same-day resolution.",
  "Sunday evening: expect high ticket volume for Monday deliveries; ensure staffing.",
- "Before each packing cutoff (Sunday 18:00, Tuesday 18:00, Thursday 18:00): apply all pending changes to packing list.",
+ "Before each packing cutoff (Sunday 18:00, Tuesday 12:00, Thursday 18:00): apply all pending changes to packing list.",
  "Weekly: file packing report for the week with summary of changes and issues."
 ]
 ```
@@ -137,7 +143,7 @@ A ticket-handling desk for a meal-box subscription business that processes skip,
 ```json
 [
  {
-  "decision": "Use kitchen cutoffs (R3) instead of policy page 48 hours (R13) for all change deadlines.",
+  "decision": "Use kitchen cutoffs (R3, R33) instead of policy page 48 hours (R13) for all change deadlines.",
   "reason": "Kitchen operations explicitly stated the policy page is out of date."
  },
  {
@@ -145,7 +151,7 @@ A ticket-handling desk for a meal-box subscription business that processes skip,
   "reason": "Allergen safety is non-negotiable per kitchen operations."
  },
  {
-  "decision": "Require photo for spoiled item credit (R9).",
+  "decision": "Require photo for spoiled item refund (R32).",
   "reason": "Accounts rule to prevent fraud."
  },
  {
@@ -155,6 +161,10 @@ A ticket-handling desk for a meal-box subscription business that processes skip,
  {
   "decision": "Assume all money and subscription operations require idempotency keys (R24, R25).",
   "reason": "Tools require them; prevents duplicates."
+ },
+ {
+  "decision": "Require Aoife's approval for missing item refunds over \u20ac20 (R31).",
+  "reason": "Change order introduces approval threshold."
  }
 ]
 ```
