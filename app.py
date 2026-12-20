@@ -73,7 +73,7 @@ def _classify(text, declared):
         return "cancel"
     if re.search(r"\b(address|move|new home|relocat)", t):
         return "address_change"
-    if re.search(r"\bswap|change.*meal|different meal|switch", t):
+    if re.search(r"\bswap|change.*meal|different meal", t):
         return "swap"
     if re.search(r"\bmissing\b", t):
         return "missing_item"
@@ -98,7 +98,8 @@ def _office(customer_id):
 
 def _ticket_ctx(world, ticket_id):
     t = world.call("helpdesk_get_ticket", ticket_id=ticket_id)
-    return dig(t, "ticket", default=t) or {}
+    ticket = dig(t, "ticket", default=t) or {}
+    return ticket
 
 
 def _sub_ctx(world, sub_id):
@@ -183,15 +184,6 @@ def _extract_meal(text, declared):
     return None
 
 
-def _extract_address(text):
-    if not text:
-        return None
-    m = re.search(r"(?:address|move|relocat\w*)\s*(?:to|is|:)?\s*(.+)", text, re.I)
-    if m:
-        return m.group(1).strip().rstrip(".")
-    return None
-
-
 def _handle_ticket(delivery, world, store):
     p = delivery.get("payload") or {}
     ticket_id = p.get("ticket_id")
@@ -218,6 +210,7 @@ def _handle_ticket(delivery, world, store):
     declared = dig(sub, "allergens", default=[]) or []
     delivery_day = dig(sub, "delivery_day", default=None)
 
+    # R3/R5: live kitchen cutoffs are the source of truth, never the 48h policy page
     try:
         world.call("kitchen_get_cutoffs")
     except Exception:
@@ -228,6 +221,7 @@ def _handle_ticket(delivery, world, store):
                    "missing_item", "spoiled_item", "other"):
         req = _classify(text, declared)
 
+    # duplicate check
     try:
         dup = world.call("helpdesk_search", query="customer:%s" % customer_id)
         ids = dig(dup, "ticket_ids", default=[]) or []
@@ -276,23 +270,9 @@ def _handle_ticket(delivery, world, store):
             if not meal:
                 _handoff(world, ticket_id, "Which meal would you like instead? Ref %s. %s" % (ticket_id, SIG))
                 return {"status": "handled", "summary": "swap needs meal"}
-            try:
-                _do_change(world, store, req, sub_id, order_id, week, meal)
-            except Exception:
-                _handoff(world, ticket_id, "We're looking into this and will confirm shortly. Ref %s. %s" % (ticket_id, SIG))
-                return {"status": "handled", "summary": "swap failed"}
-            _buffer_change(store, week, {"ticket": ticket_id, "op": req, "sub": sub_id})
-            when = "the following week" if after_cutoff else "this week"
-            _reply(world, ticket_id,
-                   "Done — your swap to %s has been applied for %s (R3/R4). Ref %s. %s" % (meal, when, ticket_id, SIG))
-            _status(world, ticket_id, "solved")
-            return {"status": "handled", "summary": "swap applied"}
 
-        payload = text
-        if req == "address_change":
-            payload = _extract_address(text) or text
         try:
-            _do_change(world, store, req, sub_id, order_id, week, payload)
+            _do_change(world, store, req, sub_id, order_id, week, text)
         except Exception:
             _handoff(world, ticket_id, "We're looking into this and will confirm shortly. Ref %s. %s" % (ticket_id, SIG))
             return {"status": "handled", "summary": "change failed"}
